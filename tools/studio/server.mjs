@@ -456,6 +456,85 @@ async function uploadToBeeimg(buf, name, cfg) {
   };
 }
 
+/** 图片条目归一化：兼容 v1 links 结构与 v2 public_url 结构 */
+function normalizeBeePhoto(p, base) {
+  const l = p.links || {};
+  const abs = (u) => (u && String(u).startsWith('/') ? base + u : (u || ''));
+  const url = abs(l.url || p.public_url || '');
+  const ext = p.extension || (url.split('?')[0].match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+  const filename = p.filename || `${p.name || 'image'}${ext ? '.' + ext : ''}`;
+  const markdown = l.markdown || (url ? `![${filename}](${url})` : '');
+  return {
+    id: p.id != null ? p.id : p.key,
+    name: p.name || filename,
+    filename,
+    url,
+    thumb: abs(l.thumbnail_url || p.thumbnail_url || url),
+    markdown,
+    markdownWithLink: l.markdown_with_link || (url ? `[${markdown}](${url})` : ''),
+    html: l.html || (url ? `<img src="${url}" alt="${filename}" />` : ''),
+    date: p.date || p.created_at || '',
+    size: p.size || '',
+    width: Number(p.width) || 0,
+    height: Number(p.height) || 0,
+    ext,
+  };
+}
+
+/** 读取账号历史图片：优先 v1（线上 beeimg.cn 在用），自建新版站点回退 v2 */
+async function fetchBeePhotos(cfg, page, q, order) {
+  const headers = authHeaders(cfg.token);
+  if (!headers.Authorization) {
+    throw new Error('相册需要个人访问令牌：请在图床配置里填入 Token 并保存');
+  }
+  const qs = new URLSearchParams({ page: String(page) });
+  if (q) qs.set('q', q);
+  if (order) qs.set('order', order);
+
+  let res, json, v1ok = false;
+  try {
+    res = await beeFetch(cfg.base + '/api/v1/images?' + qs, { headers });
+    json = await res.json().catch(() => ({}));
+    v1ok = res.ok && (json.status === true || json.status === 'success')
+      && Array.isArray(json.data && json.data.data);
+  } catch (e) {
+    throw new Error('连不上图床：' + e.message);
+  }
+
+  if (!v1ok) {
+    const msg = String((json && json.message) || '');
+    if (res.status === 401 || res.status === 403 || /unauthenticated|invalid token|未登录|令牌/i.test(msg)) {
+      throw new Error('Token 无效或已过期，请在图床配置里重新填写个人访问令牌');
+    }
+    // 新版站点：v2 图库接口，q 用 sort:latest / sort:oldest 排序
+    const q2 = [order === 'earliest' ? 'sort:oldest' : 'sort:latest', q].filter(Boolean).join(' ');
+    const qs2 = new URLSearchParams({ page: String(page), per_page: '40', q: q2 });
+    const res2 = await beeFetch(cfg.base + '/api/v2/user/photos?' + qs2, { headers });
+    const json2 = await res2.json().catch(() => ({}));
+    const arr2 = json2 && json2.data && json2.data.data;
+    if (!res2.ok || (json2.status !== 'success' && json2.status !== true) || !Array.isArray(arr2)) {
+      throw new Error((json2 && json2.message) || msg || '读取相册失败，请检查 API 地址');
+    }
+    const meta = json2.data.meta || {};
+    return {
+      items: arr2.map((p) => normalizeBeePhoto(p, cfg.base)),
+      page: Number(meta.current_page) || page,
+      lastPage: Number(meta.last_page) || 1,
+      total: Number(meta.total) || arr2.length,
+      perPage: Number(meta.per_page) || 40,
+    };
+  }
+
+  const d = json.data;
+  return {
+    items: d.data.map((p) => normalizeBeePhoto(p, cfg.base)),
+    page: Number(d.current_page) || page,
+    lastPage: Number(d.last_page) || 1,
+    total: d.total != null ? Number(d.total) : d.data.length,
+    perPage: Number(d.per_page) || 40,
+  };
+}
+
 /* ══════════════════════════ 写作习惯数据 ══════════════════════════ */
 
 const DEFAULT_HABIT = {
@@ -1209,6 +1288,20 @@ async function handleApi(req, res, url) {
         return sendJson(res, 200, { ok: true, strategyId: sid, message: `连接正常 · ${list[0].name || '储存策略'} #${sid}` });
       } catch (e) {
         return sendJson(res, 200, { ok: false, message: e.message });
+      }
+    }
+
+    if (action === 'photos' && method === 'GET') {
+      const c = readImgbedConfig();
+      const page = Math.max(1, Math.floor(Number(url.searchParams.get('page')) || 1));
+      const q = String(url.searchParams.get('q') || '').trim().slice(0, 80);
+      const o = url.searchParams.get('order');
+      const order = ['newest', 'earliest', 'utmost', 'least'].includes(o) ? o : 'newest';
+      try {
+        const r = await fetchBeePhotos(c, page, q, order);
+        return sendJson(res, 200, { ok: true, ...r });
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, message: e.message || '读取相册失败' });
       }
     }
 

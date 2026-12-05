@@ -1,0 +1,101 @@
+/* =========================================================
+   页面切换与交互动效
+   原则：有反馈、不喧宾夺主。不用玻璃拟态，不做大位移，
+   渐变只用在原生滚动进度与轻微悬浮阴影上。
+   ========================================================= */
+
+/* ---------- 页面进入 ---------- */
+@keyframes page-enter {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: none; }
+}
+.content {
+    animation: page-enter 420ms cubic-bezier(.2, .7, .3, 1) both;
+}
+
+/* 点击站内链接后先短暂淡出，再交给浏览器换页 */
+.content.is-leaving {
+    animation: none;
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 180ms ease, transform 180ms ease;
+    pointer-events: none;
+}
+
+/* ---------- 换页顶部进度条 ---------- */
+.page-progress {
+    position: fixed;
+    top: 0; left: 0;
+    height: 2px;
+    width: 0;
+    background: var(--accent);
+    z-index: 2000;
+    pointer-events: none;
+    opacity: 0;
+    transition: width 180ms ease, opacity 240ms ease;
+}
+.page-progress.is-active {
+    opacity: 1;
+    width: 62%;
+}
+
+/* ---------- 卡片：进入错落 + 轻悬浮 ---------- */
+@keyframes card-fade {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+.home-grid > .card,
+.card-group > .card,
+.res-list > li {
+    animation: card-fade 380ms ease both;
+}
+.home-grid > .card:nth-child(2),
+.card-group > .card:nth-child(2),
+.res-list > li:nth-child(2) { animation-delay: 45ms; }
+.home-grid > .card:nth-child(3),
+.card-group > .card:nth-child(3),
+.res-list > li:nth-child(3) { animation-delay: 90ms; }
+.home-grid > .card:nth-child(4),
+.card-group > .card:nth-child(4),
+.res-list > li:nth-child(4) { animation-delay: 135ms; }
+.home-grid > .card:nth-child(5),
+.card-group > .card:nth-child(5),
+.res-list > li:nth-child(5) { animation-delay: 180ms; }
+
+.card {
+    transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 14px rgba(27, 31, 36, 0.08);
+}
+
+/* ---------- 按钮 / 链接 的手感 ---------- */
+.nav a,
+.header-nav a,
+.category-filters a {
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+.btn:active,
+.search-trigger:active,
+.menu-toggle:active { transform: translateY(1px); }
+
+/* ---------- 图片加载淡入 ---------- */
+.hero-banner img {
+    animation: card-fade 500ms ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .content,
+    .content.is-leaving,
+    .home-grid > .card,
+    .card-group > .card,
+    .res-list > li,
+    .hero-banner img {
+        animation: none;
+        transition: none;
+        opacity: 1;
+        transform: none;
+    }
+    .card:hover { transform: none; box-shadow: none; }
+}

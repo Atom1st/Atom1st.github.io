@@ -1,8 +1,8 @@
 ---
 import '../styles/global.css';
-import '../styles/mono.css';
 import 'katex/dist/katex.min.css';
 import '../styles/responsive.css';
+import '../styles/motion.css';
 import Topbar from '../components/Topbar.astro';
 import Sidebar from '../components/Sidebar.astro';
 import Footer from '../components/Footer.astro';
@@ -54,8 +54,6 @@ const ogImage = new URL(image, Astro.site).href;
     <link rel="icon" href="/my.jpg" type="image/jpg" />
     <script is:inline>
       (function () {
-        const savedPalette = localStorage.getItem('palette') || 'mono';
-        document.documentElement.setAttribute('data-palette', savedPalette === 'color' ? 'color' : 'mono');
         const saved = localStorage.getItem('theme') || 'system';
         const isDark = saved === 'dark' || (saved === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
@@ -85,6 +83,7 @@ const ogImage = new URL(image, Astro.site).href;
     )}
   </head>
   <body>
+    <div class="page-progress" id="pageProgress" aria-hidden="true"></div>
     <Topbar />
     <div class="layout">
       <Sidebar />
@@ -124,6 +123,9 @@ const ogImage = new URL(image, Astro.site).href;
         });
         setOpen(false);
       })();
+    </script>
+    <script>
+      import '../scripts/partial-nav.ts';
     </script>
   </body>
 </html>

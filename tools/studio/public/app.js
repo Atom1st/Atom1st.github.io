@@ -1421,6 +1421,219 @@ async function ibUploadFiles(files) {
   });
 })();
 
+/* ─────────────────────── 图床相册（大面板） ─────────────────────── */
+
+const ibAlbumState = {
+  items: [], page: 1, lastPage: 1, total: 0,
+  q: '', order: 'newest', loading: false, index: -1,
+};
+
+function ibAlbumMsg(text, isErr = false) {
+  const el = $('#ibAlbumMsg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('err', !!isErr);
+  el.hidden = !text;
+}
+
+function ibAlbumOpen() {
+  const mask = $('#ibAlbumMask');
+  if (!mask) return;
+  mask.hidden = false;
+  ibAlbumLoad(1);
+}
+
+function ibAlbumClose() {
+  const mask = $('#ibAlbumMask');
+  if (!mask) return;
+  mask.hidden = true;
+  ibLightboxClose();
+}
+
+function ibAlbumPageInfo() {
+  const s = ibAlbumState;
+  $('#ibAlbumPage').textContent = `第 ${s.page} / ${s.lastPage} 页 · 共 ${s.total} 张`;
+  $('#ibAlbumPrev').disabled = s.page <= 1;
+  $('#ibAlbumNext').disabled = s.page >= s.lastPage;
+}
+
+async function ibAlbumLoad(page) {
+  const s = ibAlbumState;
+  if (s.loading) return;
+  s.loading = true;
+  s.page = Math.max(1, page || 1);
+  ibAlbumMsg('正在读取相册…');
+  $('#ibAlbumGrid').innerHTML = '';
+  ibAlbumPageInfo();
+  try {
+    const qs = new URLSearchParams({ page: String(s.page), order: s.order });
+    if (s.q) qs.set('q', s.q);
+    const r = await api('/api/imgbed/photos?' + qs);
+    if (!r.ok) throw new Error(r.message || '读取相册失败');
+    s.items = r.items || [];
+    s.lastPage = r.lastPage || 1;
+    s.total = r.total || s.items.length;
+    ibAlbumMsg(s.items.length ? '' : '这个账号下还没有图片，先上传一张试试。');
+    ibAlbumRender();
+  } catch (e) {
+    s.items = [];
+    $('#ibAlbumGrid').innerHTML = '';
+    ibAlbumMsg(e.message || '读取相册失败', true);
+  } finally {
+    s.loading = false;
+    ibAlbumPageInfo();
+  }
+}
+
+function ibAlbumRender() {
+  const grid = $('#ibAlbumGrid');
+  if (!grid) return;
+  grid.innerHTML = ibAlbumState.items.map((p, i) => `
+    <div class="ib-photo" data-i="${i}" title="${esc(p.filename)}">
+      <img src="${esc(p.thumb || p.url)}" alt="${esc(p.name)}" loading="lazy" data-fallback="${esc(p.url)}" />
+      <div class="ib-photo-ops">
+        <button data-act="md" title="复制 Markdown">MD</button>
+        <button data-act="url" title="复制链接">URL</button>
+      </div>
+      <div class="ib-photo-cap">${esc(p.filename)}</div>
+    </div>`).join('');
+}
+
+function ibInsertMarkdown(md) {
+  if (!md) return;
+  if (!state.current) { toast('先打开一篇文章再插入', true); return; }
+  if (!state.vditor) return;
+  state.vditor.insertValue(`\n${md}\n`);
+  state.lastInputAt = Date.now();
+  markDirty();
+  toast('已插入正文');
+}
+
+function ibLightboxOpen(i) {
+  const s = ibAlbumState;
+  if (!s.items[i]) return;
+  s.index = i;
+  const p = s.items[i];
+  $('#ibLbImg').src = p.thumb || p.url;
+  $('#ibLbImg').alt = p.name;
+  $('#ibLbName').textContent = p.filename || p.name;
+  $('#ibLbMeta').textContent = [
+    p.date,
+    p.width && p.height ? `${p.width} × ${p.height}` : '',
+    p.size ? `${p.size} KB` : '',
+  ].filter(Boolean).join(' · ');
+  $('#ibLbUrl').textContent = p.url;
+  $('#ibLbPrev').disabled = i <= 0;
+  $('#ibLbNext').disabled = i >= s.items.length - 1;
+  $('#ibLightbox').hidden = false;
+}
+
+function ibLightboxClose() {
+  const lb = $('#ibLightbox');
+  if (lb) lb.hidden = true;
+  ibAlbumState.index = -1;
+}
+
+/* 相册事件独立绑定，不碰原有逻辑 */
+(function bindIbAlbum() {
+  const mask = $('#ibAlbumMask');
+  const grid = $('#ibAlbumGrid');
+  if (!mask || !grid) return;
+
+  $('#ibOpenAlbum').addEventListener('click', ibAlbumOpen);
+  $('#ibAlbumClose').addEventListener('click', ibAlbumClose);
+  mask.addEventListener('mousedown', (e) => { if (e.target === mask) ibAlbumClose(); });
+
+  $('#ibAlbumRefresh').addEventListener('click', () => ibAlbumLoad(ibAlbumState.page));
+  $('#ibAlbumPrev').addEventListener('click', () => ibAlbumLoad(ibAlbumState.page - 1));
+  $('#ibAlbumNext').addEventListener('click', () => ibAlbumLoad(ibAlbumState.page + 1));
+  $('#ibAlbumOrder').addEventListener('change', (e) => {
+    ibAlbumState.order = e.target.value;
+    ibAlbumLoad(1);
+  });
+
+  let searchTimer = 0;
+  $('#ibAlbumSearch').addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    const v = e.target.value.trim();
+    searchTimer = setTimeout(() => {
+      if (v === ibAlbumState.q) return;
+      ibAlbumState.q = v;
+      ibAlbumLoad(1);
+    }, 400);
+  });
+
+  $('#ibAlbumUpload').addEventListener('click', () => $('#ibAlbumFile').click());
+  $('#ibAlbumFile').addEventListener('change', async (e) => {
+    const files = e.target.files;
+    if (!files || !files.length) return;
+    await ibUploadFiles(files);
+    e.target.value = '';
+    ibAlbumLoad(1);
+  });
+
+  $('#ibAlbumCopyAll').addEventListener('click', () => {
+    const items = ibAlbumState.items;
+    if (!items.length) { toast('当前页没有图片', true); return; }
+    ibCopy(items.map((p) => p.markdown).filter(Boolean).join('\n\n'), `本页 ${items.length} 条 Markdown`);
+  });
+
+  grid.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-i]');
+    if (!card) return;
+    const p = ibAlbumState.items[Number(card.dataset.i)];
+    if (!p) return;
+    const btn = e.target.closest('[data-act]');
+    if (btn) {
+      e.stopPropagation();
+      if (btn.dataset.act === 'md') ibCopy(p.markdown, 'Markdown');
+      else ibCopy(p.url, '链接');
+      return;
+    }
+    ibLightboxOpen(Number(card.dataset.i));
+  });
+
+  // 缩略图挂了就退回原图（error 不冒泡，用捕获）
+  grid.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img && img.tagName === 'IMG' && img.dataset.fallback && img.src !== img.dataset.fallback) {
+      img.src = img.dataset.fallback;
+    }
+  }, true);
+
+  $('#ibLbClose').addEventListener('click', ibLightboxClose);
+  $('#ibLbPrev').addEventListener('click', () => ibLightboxOpen(ibAlbumState.index - 1));
+  $('#ibLbNext').addEventListener('click', () => ibLightboxOpen(ibAlbumState.index + 1));
+  $('.ib-lb-stage').addEventListener('click', (e) => {
+    if (e.target.classList.contains('ib-lb-stage')) ibLightboxClose();
+  });
+
+  $('#ibLightbox').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-lb]');
+    if (!btn) return;
+    const p = ibAlbumState.items[ibAlbumState.index];
+    if (!p) return;
+    const k = btn.dataset.lb;
+    if (k === 'md') ibCopy(p.markdown, 'Markdown');
+    else if (k === 'mdlink') ibCopy(p.markdownWithLink || p.markdown, '带链接 Markdown');
+    else if (k === 'url') ibCopy(p.url, '链接');
+    else if (k === 'html') ibCopy(p.html, 'HTML');
+    else if (k === 'insert') ibInsertMarkdown(p.markdown);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (mask.hidden) return;
+    if (e.key === 'Escape') {
+      if (!$('#ibLightbox').hidden) ibLightboxClose();
+      else ibAlbumClose();
+      return;
+    }
+    if ($('#ibLightbox').hidden || ibAlbumState.index < 0) return;
+    if (e.key === 'ArrowLeft') ibLightboxOpen(ibAlbumState.index - 1);
+    else if (e.key === 'ArrowRight') ibLightboxOpen(ibAlbumState.index + 1);
+  });
+})();
+
 /* ─────────────────────── 启动 ─────────────────────── */
 
 (async function boot() {

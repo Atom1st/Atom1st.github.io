@@ -355,6 +355,9 @@
         </div>
         <p class="hint ib-status" id="ibStatus">—</p>
 
+        <button class="btn btn-accent block" id="ibOpenAlbum">打开图床相册 ↗</button>
+        <p class="hint">浏览账号下全部历史图片，随时复制 Markdown。</p>
+
         <div class="divider"></div>
 
         <div class="ib-drop" id="ibDrop">
@@ -477,6 +480,65 @@
       <span class="grow"></span>
       <button class="btn" id="btnDraftSave">保存草稿</button>
       <button class="btn btn-accent" id="btnDraftToPost">发成文章</button>
+    </div>
+  </div>
+</div>
+
+<!-- 图床相册（大面板） -->
+<div class="modal-mask" id="ibAlbumMask" hidden>
+  <div class="modal modal-album">
+    <div class="modal-head">
+      <h3>图床相册 <span class="mono modal-sub" id="ibAlbumMeta">—</span></h3>
+      <button class="icon-btn ghost" id="ibAlbumClose" title="关闭 (Esc)">✕</button>
+    </div>
+
+    <div class="ib-album-bar">
+      <input id="ibAlbumSearch" class="mono" placeholder="搜索文件名，回车筛选" />
+      <select id="ibAlbumOrder" class="ib-select" title="排序方式">
+        <option value="newest">最新优先</option>
+        <option value="earliest">最早优先</option>
+        <option value="utmost">最大优先</option>
+        <option value="least">最小优先</option>
+      </select>
+      <button class="btn btn-sm" id="ibAlbumUpload">上传图片</button>
+      <button class="btn btn-sm" id="ibAlbumCopyAll" title="复制当前页所有图片的 Markdown">复制本页 MD</button>
+      <button class="btn btn-sm" id="ibAlbumRefresh">刷新</button>
+      <input type="file" id="ibAlbumFile" accept="image/*" multiple hidden />
+    </div>
+
+    <div class="ib-album-body" id="ibAlbumBody">
+      <div class="ib-album-msg" id="ibAlbumMsg">正在读取相册…</div>
+      <div class="ib-album-grid" id="ibAlbumGrid"></div>
+    </div>
+
+    <div class="modal-foot ib-album-foot">
+      <span class="mono" id="ibAlbumPage">—</span>
+      <span class="grow"></span>
+      <button class="btn btn-sm" id="ibAlbumPrev">← 上一页</button>
+      <button class="btn btn-sm" id="ibAlbumNext">下一页 →</button>
+    </div>
+
+    <!-- 灯箱 -->
+    <div class="ib-lightbox" id="ibLightbox" hidden>
+      <div class="ib-lb-stage">
+        <img id="ibLbImg" src="" alt="" />
+        <button class="ib-lb-nav prev" id="ibLbPrev" title="上一张 (←)">‹</button>
+        <button class="ib-lb-nav next" id="ibLbNext" title="下一张 (→)">›</button>
+        <button class="ib-lb-close" id="ibLbClose" title="关闭 (Esc)">✕</button>
+      </div>
+      <div class="ib-lb-side">
+        <h4 id="ibLbName">—</h4>
+        <div class="ib-lb-meta mono" id="ibLbMeta"></div>
+        <div class="ib-lb-url mono" id="ibLbUrl"></div>
+        <div class="ib-lb-actions">
+          <button class="btn btn-sm btn-accent" data-lb="md">复制 MD</button>
+          <button class="btn btn-sm" data-lb="mdlink">复制带链接 MD</button>
+          <button class="btn btn-sm" data-lb="url">复制链接</button>
+          <button class="btn btn-sm" data-lb="html">复制 HTML</button>
+          <button class="btn btn-sm btn-accent" data-lb="insert">插入正文</button>
+        </div>
+        <p class="hint">Esc 关闭 · ← → 切换图片</p>
+      </div>
     </div>
   </div>
 </div>
