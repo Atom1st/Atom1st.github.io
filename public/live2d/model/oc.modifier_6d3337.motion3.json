@@ -3,6 +3,8 @@
     "Meta": {
         "Duration": 6.0399995,
         "Fps": 30.0,
+        "FadeInTime": 1.0,
+        "FadeOutTime": 1.0,
         "Loop": false,
         "AreBeziersRestricted": true,
         "CurveCount": 10,

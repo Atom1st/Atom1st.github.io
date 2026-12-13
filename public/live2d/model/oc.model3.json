@@ -3,7 +3,9 @@
   "FileReferences": {
     "Moc": "oc.moc3",
     "Textures": [
-      "oc.2048/texture_00.png"
+      "oc.2048/texture_00.png",
+      "oc.2048/texture_01.png",
+      "oc.2048/texture_02.png"
     ],
     "Physics": "oc.physics3.json",
     "DisplayInfo": "oc.cdi3.json",
@@ -40,27 +42,70 @@
     "Motions": {
       "Idle": [
         {
-          "File": "oc.idle.motion3.json"
+          "File": "oc.modifier_6d3333.motion3.json"
+        },
+        {
+          "File": "oc.idleCute2.motion3.json"
         }
       ],
       "Blink": [
         {
-          "File": "oc.blink.motion3.json"
+          "File": "oc.modifier_6d3334.motion3.json"
         }
       ],
       "Nod": [
         {
-          "File": "oc.nod.motion3.json"
+          "File": "oc.modifier_6d3335.motion3.json"
         }
       ],
       "Shake": [
         {
-          "File": "oc.shake.motion3.json"
+          "File": "oc.modifier_6d3336.motion3.json"
         }
       ],
       "Talk": [
         {
-          "File": "oc.talk.motion3.json"
+          "File": "oc.modifier_6d3337.motion3.json"
+        }
+      ],
+      "Wave": [
+        {
+          "File": "oc.wave2.motion3.json"
+        }
+      ],
+      "LegKick": [
+        {
+          "File": "oc.legKick2.motion3.json"
+        }
+      ],
+      "Cheer": [
+        {
+          "File": "oc.cheer2.motion3.json"
+        }
+      ],
+      "Crouch": [
+        {
+          "File": "oc.crouch2.motion3.json"
+        }
+      ],
+      "Shy": [
+        {
+          "File": "oc.shy2.motion3.json"
+        }
+      ],
+      "HeadTilt": [
+        {
+          "File": "oc.headTilt2.motion3.json"
+        }
+      ],
+      "Sway": [
+        {
+          "File": "oc.sway2.motion3.json"
+        }
+      ],
+      "WeightShift": [
+        {
+          "File": "oc.weightShift2.motion3.json"
         }
       ]
     }
