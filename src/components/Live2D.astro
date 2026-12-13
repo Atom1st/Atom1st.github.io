@@ -100,7 +100,13 @@
   var WIDGET_KEY = 'live2d-closed';
   var BASE = '/live2d/';
   var VENDOR = BASE + 'vendor/';
-  var MODEL = BASE + 'model/oc.model3.json';
+  // 双版本策略：首屏先上 lite（1.6MB，秒出角色），空闲后后台加载全量版（27MB，13 组动作/全身带腿）再平滑升级
+  var MODEL_LITE = BASE + 'lite/oc.model3.json';
+  var MODEL_FULL = BASE + 'model/oc.model3.json';
+
+  // 各版本真实存在的动作组（Idle/Blink 由库自动管理，不手动触发）
+  var GROUPS_LITE = ['Nod', 'Shake', 'Talk'];
+  var GROUPS_FULL = ['Nod', 'Shake', 'Talk', 'Wave', 'LegKick', 'Cheer', 'Crouch', 'Shy', 'HeadTilt', 'Sway', 'WeightShift'];
 
   var widget = document.querySelector('[data-kw-widget]');
   var stage = document.querySelector('[data-kw-stage]');
@@ -115,6 +121,10 @@
   var app = null;
   var model = null;
   var ticking = false;
+  var currentGroups = GROUPS_LITE; // 当前模型可用的动作组
+  var upgrading = false;           // 完整版加载中
+  var upgraded = false;            // 已升级到完整版
+  var disposed = false;            // 已销毁（用户关闭），阻断后续升级回调
 
   function loadScript(src) {
     return new Promise(function (resolve, reject) {
@@ -128,9 +138,8 @@
   }
 
   function pickMotion() {
-    // 完整版模型的手动动作组（Idle/Blink 由库自动管理，不手动触发）
-    var groups = ['Nod', 'Shake', 'Talk', 'Wave', 'LegKick', 'Cheer', 'Crouch', 'Shy', 'HeadTilt', 'Sway', 'WeightShift'];
     if (!model || !model.motion) return;
+    var groups = currentGroups;
     var g = groups[Math.floor(Math.random() * groups.length)];
     try { model.motion(g, 0, 3); } catch (e) {}
   }
@@ -216,10 +225,78 @@
   }
 
   function destroy() {
+    disposed = true;
     try { window.removeEventListener('mousemove', onMove); } catch (e) {}
     try { if (app) { app.destroy(true, { children: true }); } } catch (e) {}
     app = null; model = null;
     if (widget && widget.parentNode) widget.parentNode.removeChild(widget);
+  }
+
+  // 按画布尺寸摆放模型：锚点在脚底、角色略偏右（右侧留空隙不贴边）
+  function applyTransform(m) {
+    var w = stage.clientWidth || 360;
+    var h = stage.clientHeight || 520;
+    var iw = (m.internalModel && m.internalModel.originalWidth) || 1024;
+    var ih = (m.internalModel && m.internalModel.originalHeight) || 1024;
+    var scale = Math.min(w / iw, h / ih);
+    m.anchor.set(0.5, 0.9);
+    m.scale.set(scale);
+    m.x = w * 0.61;
+    m.y = h;
+  }
+
+  // 网络是否值得后台下载 27MB 完整版：省流量 / 2G / 慢速 3G 都不下载，避免拖累用户的其他请求
+  function networkAllowsUpgrade() {
+    var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (!c) return true;
+    if (c.saveData) return false; // 用户主动开启省流量
+    var et = c.effectiveType || '';
+    if (et === 'slow-2g' || et === '2g') return false;
+    // 3G 只有在下行带宽尚可时才升级（27MB 在 2Mbps 以下要几分钟，不值得）
+    if (et === '3g' && (c.downlink || 0) < 2) return false;
+    return true;
+  }
+
+  // 后台升级到完整版：先下载并构建新模型，就绪后短暂交叉淡化替换，再销毁轻量模型释放内存
+  function upgradeToFull() {
+    if (upgraded || upgrading || disposed) return;
+    var PIXI = window.PIXI;
+    if (!PIXI || !PIXI.live2d || !app || !model) return;
+    upgrading = true;
+
+    PIXI.live2d.Live2DModel.from(MODEL_FULL, { autoInteract: false }).then(function (fm) {
+      if (disposed || !app) { try { fm.destroy(); } catch (e) {} upgrading = false; return; }
+      applyTransform(fm);
+      fm.alpha = 0;
+      app.stage.addChild(fm);
+
+      var old = model;
+      model = fm;
+      currentGroups = GROUPS_FULL;
+      upgraded = true;
+
+      // 300ms 交叉淡化：旧模型淡出、新模型淡入，避免瞬间跳变
+      var t = 0;
+      var iv = window.setInterval(function () {
+        t += 0.1;
+        fm.alpha = Math.min(1, t);
+        try { old.alpha = Math.max(0, 1 - t); } catch (e) {}
+        if (t >= 1) {
+          window.clearInterval(iv);
+          try { app.stage.removeChild(old); old.destroy(); } catch (e) {}
+        }
+      }, 30);
+    }).catch(function () {
+      upgrading = false; // 失败就留在轻量版，用户毫无感知
+    });
+  }
+
+  // 排程升级：等首屏稳定后、且浏览器空闲时才下载，绝不和首屏抢带宽
+  function scheduleUpgrade() {
+    if (!networkAllowsUpgrade()) return;
+    var run = function () { window.setTimeout(upgradeToFull, 2000); };
+    if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 8000 });
+    else window.setTimeout(run, 4000);
   }
 
   function init(canvas) {
@@ -244,22 +321,18 @@
     // 拖动/关闭/视线监听不依赖模型，提前绑定 —— 占位阶段也能拖、能关
     bindInteractions();
 
-    PIXI.live2d.Live2DModel.from(MODEL, { autoInteract: false }).then(function (m) {
+    // 首屏只加载轻量版（1.6MB），约 1 秒内出角色
+    PIXI.live2d.Live2DModel.from(MODEL_LITE, { autoInteract: false }).then(function (m) {
+      if (disposed || !app) { try { m.destroy(); } catch (e) {} return; }
       model = m;
-      var iw = (m.internalModel && m.internalModel.originalWidth) || 1024;
-      var ih = (m.internalModel && m.internalModel.originalHeight) || 1024;
-      var scale = Math.min(w / iw, h / ih);
-      m.anchor.set(0.5, 0.9);
-      m.scale.set(scale);
-      // 角色在画布内偏右，但右侧留出空隙不贴边
-      m.x = w * 0.61;
-      m.y = h;
+      applyTransform(m);
       app.stage.addChild(m);
       // 等模型首帧渲染后再交叉淡入，避免闪白
       requestAnimationFrame(function () {
         requestAnimationFrame(function () {
           canvas.style.opacity = '1';
           fadeOutPlaceholder();
+          scheduleUpgrade(); // 角色已上屏，开始后台准备完整版
         });
       });
     }).catch(function () { destroy(); });
