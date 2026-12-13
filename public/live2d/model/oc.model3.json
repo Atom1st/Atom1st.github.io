@@ -1,0 +1,130 @@
+{
+  "Version": 3,
+  "FileReferences": {
+    "Moc": "oc.moc3",
+    "Textures": [
+      "oc.2048/texture_00.png",
+      "oc.2048/texture_01.png",
+      "oc.2048/texture_02.png"
+    ],
+    "Physics": "oc.physics3.json",
+    "DisplayInfo": "oc.cdi3.json",
+    "Expressions": [
+      {
+        "Name": "微笑",
+        "File": "oc.smile.exp3.json"
+      },
+      {
+        "Name": "悲伤",
+        "File": "oc.sad.exp3.json"
+      },
+      {
+        "Name": "生气",
+        "File": "oc.angry.exp3.json"
+      },
+      {
+        "Name": "惊讶",
+        "File": "oc.surprised.exp3.json"
+      },
+      {
+        "Name": "害羞",
+        "File": "oc.shy.exp3.json"
+      },
+      {
+        "Name": "困倦",
+        "File": "oc.sleepy.exp3.json"
+      },
+      {
+        "Name": "阴沉",
+        "File": "oc.gloom.exp3.json"
+      }
+    ],
+    "Motions": {
+      "Idle": [
+        {
+          "File": "oc.modifier_6d3333.motion3.json"
+        },
+        {
+          "File": "oc.idleCute2.motion3.json"
+        }
+      ],
+      "Blink": [
+        {
+          "File": "oc.modifier_6d3334.motion3.json"
+        }
+      ],
+      "Nod": [
+        {
+          "File": "oc.modifier_6d3335.motion3.json"
+        }
+      ],
+      "Shake": [
+        {
+          "File": "oc.modifier_6d3336.motion3.json"
+        }
+      ],
+      "Talk": [
+        {
+          "File": "oc.modifier_6d3337.motion3.json"
+        }
+      ],
+      "Wave": [
+        {
+          "File": "oc.wave2.motion3.json"
+        }
+      ],
+      "LegKick": [
+        {
+          "File": "oc.legKick2.motion3.json"
+        }
+      ],
+      "Cheer": [
+        {
+          "File": "oc.cheer2.motion3.json"
+        }
+      ],
+      "Crouch": [
+        {
+          "File": "oc.crouch2.motion3.json"
+        }
+      ],
+      "Shy": [
+        {
+          "File": "oc.shy2.motion3.json"
+        }
+      ],
+      "HeadTilt": [
+        {
+          "File": "oc.headTilt2.motion3.json"
+        }
+      ],
+      "Sway": [
+        {
+          "File": "oc.sway2.motion3.json"
+        }
+      ],
+      "WeightShift": [
+        {
+          "File": "oc.weightShift2.motion3.json"
+        }
+      ]
+    }
+  },
+  "Groups": [
+    {
+      "Target": "Parameter",
+      "Name": "EyeBlink",
+      "Ids": [
+        "ParamEyeLOpen",
+        "ParamEyeROpen"
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Name": "LipSync",
+      "Ids": [
+        "ParamMouthOpenY"
+      ]
+    }
+  ]
+}
