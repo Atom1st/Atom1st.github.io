@@ -2,12 +2,15 @@
  * 渐进式站内导航
  *
  * L0 预取：站内链接进入视口 / 被 hover 时预热 HTML 到浏览器缓存。
- * L1 局部替换：仅对「主体无脚本」的白名单页面替换 main.content，
- *    顶栏、侧栏、搜索等全局组件及其脚本保持原样，不重新执行。
+ * L1 局部替换：替换 main.content，顶栏、侧栏、搜索、看板娘等全局组件及其脚本
+ *    常驻不重新执行（标记 data-pn-global）；页面级脚本随导航重新执行。
+ *    这让看板娘（Live2D）模型只加载一次，跨页面常驻。
+ * 受保护文章（正文依赖 main 外的解密脚本）与留言板走整页导航。
  * 任何异常（超时 / 非 200 / 解析失败 / 跨域 / 新窗口 / 下载）一律降级为整页导航。
  */
 
-const SAFE_PATHS = new Set(['/about', '/archive', '/friends', '/resources', '/reward']);
+// 需要整页导航的路径（正文依赖 main 之外的脚本，如留言板）
+const FULL_LOAD_PATHS = new Set(['/guestbook']);
 const PREFETCH_LIMIT = 12;
 const FETCH_TIMEOUT = 8000;
 const LEAVE_MS = 140;
@@ -20,7 +23,7 @@ function normalize(pathname: string): string {
 }
 
 function isSafePath(pathname: string): boolean {
-  return SAFE_PATHS.has(normalize(pathname));
+  return !FULL_LOAD_PATHS.has(normalize(pathname));
 }
 
 function isOrdinaryLink(a: HTMLAnchorElement): URL | null {
@@ -136,6 +139,34 @@ function syncActive(pathname: string): void {
 interface FetchedPage {
   doc: Document;
   main: HTMLElement;
+  /** 页面级脚本的 HTML 源码（需在替换正文后重新执行） */
+  pageScripts: string[];
+}
+
+/** 提取 main 之后的页面级脚本（分类过滤/标签云/首页天数等）。
+ *  main 内的脚本由 swapBody 就地激活；全局脚本带 data-pn-global，常驻不重跑。 */
+function extractPageScripts(_doc: Document, main: HTMLElement): string[] {
+  const out: string[] = [];
+  let node: Element | null = main.nextElementSibling;
+  while (node) {
+    if (node.tagName === 'SCRIPT' && !(node as HTMLScriptElement).hasAttribute('data-pn-global')) {
+      out.push((node as HTMLScriptElement).outerHTML);
+    }
+    node = node.nextElementSibling;
+  }
+  return out;
+}
+
+/** 把一个 script 元素"复活"为新元素（clone 属性 + 包裹 inline 代码）。
+ *  inline 代码包进 IIFE，避免顶层 const/let 与已声明的全局标识符冲突。 */
+function reviveScript(old: HTMLScriptElement): HTMLScriptElement {
+  const s = document.createElement('script');
+  Array.from(old.attributes).forEach((a) => s.setAttribute(a.name, a.value));
+  const type = (old.getAttribute('type') || '').toLowerCase();
+  const body = old.textContent || '';
+  const plainInline = !old.hasAttribute('src') && body.trim() && (!type || type === 'text/javascript');
+  s.textContent = plainInline ? '(function(){\n' + body + '\n})();' : body;
+  return s;
 }
 
 async function fetchPage(url: URL): Promise<FetchedPage | null> {
@@ -147,12 +178,25 @@ async function fetchPage(url: URL): Promise<FetchedPage | null> {
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
     const main = doc.querySelector<HTMLElement>('main.content');
     if (!main) return null;
-    return { doc, main };
+    // 受保护文章：解密脚本在 main 之外，局部替换会使其失效 → 降级整页导航
+    if (main.querySelector('#passwordPrompt') || main.querySelector('#decryptedContent')) return null;
+    return { doc, main, pageScripts: extractPageScripts(doc, main) };
   } catch {
     return null;
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+/** 执行 main 之后的页面级脚本，追加到 body 末尾（分类过滤等不依赖 DOM 位置）。 */
+function runPageScripts(sources: string[]): void {
+  sources.forEach((html) => {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const original = template.content.firstElementChild as HTMLScriptElement | null;
+    if (!original || original.tagName !== 'SCRIPT') return;
+    document.body.appendChild(reviveScript(original));
+  });
 }
 
 function swapBody(main: HTMLElement): boolean {
@@ -185,8 +229,16 @@ const navigate: NavigateFn = async (url, skipAnimation = false) => {
   if (!swapBody(page.main)) return false;
   syncHead(page.doc);
   syncActive(url.pathname);
+  // 先更新地址栏，再执行页面级脚本：Giscus 依赖 location 判断当前文章
   history.pushState({ partial: true }, '', url.href);
   currentIsPartial = true;
+  // 正文已就位、URL 已更新后，复活脚本：
+  //  1) main 内脚本就地替换（Giscus 评论框保持在评论区）
+  //  2) main 后页面级脚本追加执行（分类过滤/标签云/首页天数）
+  page.main.querySelectorAll('script').forEach((old) => {
+    (old as HTMLScriptElement).replaceWith(reviveScript(old as HTMLScriptElement));
+  });
+  runPageScripts(page.pageScripts);
   window.scrollTo(0, 0);
   return true;
 };

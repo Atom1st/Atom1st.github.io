@@ -14,7 +14,7 @@ const index = (articlesData as any[])
 
 const data = JSON.stringify(index).replace(/</g, '\\u003c');
 ---
-<script type="application/json" id="searchData" is:inline set:html={data}></script>
+<script type="application/json" id="searchData" is:inline data-pn-global set:html={data}></script>
 
 <div class="search-overlay" id="searchOverlay" role="dialog" aria-modal="true" aria-label="站内搜索">
   <div class="search-panel">
@@ -23,7 +23,7 @@ const data = JSON.stringify(index).replace(/</g, '\\u003c');
   </div>
 </div>
 
-<script is:inline>
+<script is:inline data-pn-global>
   (function () {
     const searchIndex = JSON.parse(document.getElementById('searchData').textContent);
     const overlay = document.getElementById('searchOverlay');

@@ -74,7 +74,7 @@
   }
 </style>
 
-<script is:inline>
+<script is:inline data-pn-global>
 (function () {
   'use strict';
 
@@ -108,7 +108,8 @@
   }
 
   function pickMotion() {
-    var groups = ['Wave', 'Cheer', 'Nod', 'Shake', 'HeadTilt', 'LegKick', 'Crouch', 'Sway', 'WeightShift', 'Shy'];
+    // 轻量模型实际拥有的动作组（Idle/Blink 由库自动管理，这里只手动触发可见反馈）
+    var groups = ['Nod', 'Shake', 'Talk'];
     if (!model || !model.motion) return;
     var g = groups[Math.floor(Math.random() * groups.length)];
     try { model.motion(g, 0, 3); } catch (e) {}
