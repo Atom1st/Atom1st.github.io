@@ -12,3 +12,9 @@ http://music.163.com/song/3313653/
 
 《We Are the World (Demo)》
 https://y.music.163.com/m/song/1697590/
+
+::netease{id=27759600}
+
+::netease{id=3313653}
+
+::netease{id=1697590}

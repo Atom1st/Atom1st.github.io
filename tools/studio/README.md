@@ -86,6 +86,61 @@ STUDIO_PORT=8090 node tools/studio/server.mjs
 
 字数怎么算：只统计「真的敲键盘」产生的净增量，删字会扣——正文和草稿箱都算。切换文章、外部改了文件导致的字数变化不会算进今日。专注时长只统计专注模式下、且 5 分钟内有输入的时间。热力图的时段分区按写字那一刻的钟点归入凌晨（0-6）／上午（6-12）／下午（12-18）／晚上（18-24）。
 
+### AI 助手（智谱 GLM / MiniMax）
+
+写作时随手问一句、或者让它帮忙改一段。它是个右侧抽屉，打开时整页让出右侧 400px（属性栏暂时收起），抽屉不再压住正文；收起后焦点自动回到正文。
+
+**呼出方式**：顶栏「助手」按钮、`Ctrl` + `Shift` + `A`，或**连按两下 `Ctrl`**（380ms 内两次按下并抬起）。`Esc`、右上角 ✕ 或再按一次组合键收起。弹窗开着时连按 Ctrl 不会误触发。
+
+**两家服务商，设置里切换**：支持**智谱 GLM**（<https://open.bigmodel.cn>）和 **MiniMax**（<https://platform.minimax.cn>）。点右上角「设置」→ 顶部「服务商」下拉选一家，填该家的 API Key、模型、API 地址，点「保存」。两家各自的 Key / 模型 / 地址分开存（`.studio.json` 的 `zhipu`、`minimax` 段 + 顶层 `aiProvider` 记住当前用哪家），切换不会覆盖另一家的配置。「测试连接」会真发一条很短的消息，告诉你通没通、延迟多少。
+
+| 服务商 | 默认 API 地址 | 默认模型 |
+| --- | --- | --- |
+| 智谱 GLM | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-flash` |
+| MiniMax | `https://api.minimax.cn/v1`（国际站 `https://api.minimax.io/v1`） | `MiniMax-M3.1-Flash` |
+
+- Key 只写在本机 `tools/studio/.studio.json`，不进文章、不提交；页面拿到的只有打码后的 `keyMasked`（形如 `mm-k***cret`），永远是空的输入框——留空保存就是沿用旧 Key，保存时只在填入新 Key 时才覆盖
+- 所有请求由本地 `server.mjs` 按当前服务商代理转发（智谱 / MiniMax 走的都是 OpenAI 兼容的 `{base}/chat/completions`），Key 不出本机
+- 只在用助手时才会把对话内容（以及下面说的选中文字 / 当前文章）发给当前服务商，其余时间不联网
+
+**模型可切**：抽屉右上角下拉随时换，立即生效并记住（列表只显示当前服务商的模型）。内置：
+
+| 服务商 | 模型 | 定位 | 思考 |
+| --- | --- | --- | --- |
+| 智谱 | `glm-4-flash` | 默认，免费 · 快 | 不支持 |
+| 智谱 | `glm-4.7-flash` | 免费（限流较严） | 强制 |
+| 智谱 | `glm-z1-flash` | 免费 · 推理 | 强制 |
+| 智谱 | `glm-4.6` | 自动判断 | 可开可关 |
+| 智谱 | `glm-4.7` | 中端 | 强制 |
+| 智谱 | `glm-5` / `glm-5.2` | 旗舰 | 可开可关 |
+| 智谱 | `glm-5.3` / `glm-5.4` | 旗舰（最新） | 强制 |
+| MiniMax | `MiniMax-M3.1-Flash` | 默认，轻量 | 强制 |
+| MiniMax | `MiniMax-M4` | 旗舰 | 强制 |
+| MiniMax | `MiniMax-M4-Highspeed` | 高速旗舰 | 强制 |
+| MiniMax | `MiniMax-M3` | 可开可关 | 可开可关 |
+| MiniMax | `DeepSeek-Flash` | 三方模型 | 可开可关 |
+
+设置里也能手动填别的模型名（不在清单里的 MiniMax 模型按「不支持思考」处理，最安全）。
+
+**思考可调**：对话区上方的上下文条有个「思考」开关，落在请求体的 `thinking: { type: 'enabled' | 'disabled' }`（两家协议一致）。思考内容两家都从 `reasoning_content` 流式返回，折叠显示在回答上方的「思考过程」里。
+
+- 可关的模型（智谱 `glm-4.5/4.6/5/5.2`；MiniMax `MiniMax-M3`、`DeepSeek-Flash`）：开关生效，开 → `enabled`，关 → `disabled`
+- 强制思考的模型（智谱 `glm-4.7`、`glm-z1`、`glm-5.3/5.4`；MiniMax `MiniMax-M4`、`M4-Highspeed`、`M3.1-Flash`）：开关显示为「强制」，**不会**发 `disabled`（GLM 与 MiniMax 都会直接 400 报错，MiniMax 错误码 2013），思考过程照常折叠显示
+- 不支持思考的老模型（智谱 `glm-4-flash` 等）：开关置灰，请求里不带 `thinking` 字段
+- MiniMax 额外在流式请求里带 `stream_options: { include_usage: true }` 以拿到最后的 token 统计
+
+**拿来写作**：
+
+- **没选中文字**时快捷动作是「写摘要 / 起标题 / 查错 / 续写结尾」；**选中正文**后整排换成「润色 / 改写 / 扩写 / 精简 / 续写 / 解释」，选中文字（≤6000 字）作为【选中的文字】随请求发出
+- 上下文条的「当前文章」开关：把当前文章正文（≤6000 字）作为【当前文章】附上，方便它写摘要、起标题
+- 回答下方：`复制`、`插入正文`，润色类回答多一个 `替换选中`，以及 `重试`
+- 写回正文时：IR / 所见即所得模式会自动重渲染一遍，让 Markdown 变成带格式的节点（`**粗体**`、列表、代码块都是真格式），写哪一段都不会把滚动位置顶走；源码模式直接按 Markdown 文本写入
+- 这段是 AI 写的，**不计入每日写作字数**（不计打卡）
+- 历史对话存在浏览器 localStorage（最多 40 条、≤150KB），刷新还在；点「新对话」清空。发请求时只带最近 9 条，system 提示里会自动补上当天日期
+- 生成过程中发送键变「停止」，点了会断开上游流；中断的半截内容会保留在对话里
+
+**流式协议**：`POST /api/ai/chat` 把上游 SSE 拆成 NDJSON 逐行下发——`{ r: 思考增量 }`、`{ t: 正文增量 }`、`{ e: 错误 }`、最后 `{ done: true, usage }`；没拿到任何内容会明确提示可能被限流或触发审核。常见错误都已翻成中文：`401` / 智谱 `1001` / MiniMax `1004`·`2049` 鉴权失败，智谱 `1113` / MiniMax `1008` 余额不足，`429` 限流，`404` 模型不存在，`400` / `2013` 带 `thinking` 报错等；MiniMax 旧协议那种 HTTP 200 + `base_resp.status_code` 非 0 的业务错误也会识别。
+
 ## 快捷键
 
 | 快捷键 | 动作 |
@@ -95,8 +150,10 @@ STUDIO_PORT=8090 node tools/studio/server.mjs
 | `Ctrl` + `Shift` + `N` | 新建文章 |
 | `Ctrl` + `Shift` + `F` | 进入 / 退出专注模式 |
 | `Ctrl` + `Shift` + `D` | 当前正文存进草稿箱 |
+| `Ctrl` + `Shift` + `A` | 呼出 / 收起 AI 助手 |
+| 连按两下 `Ctrl` | 呼出 / 收起 AI 助手 |
 | `Ctrl` + `K` | 聚焦搜索 |
-| `Esc` | 退出专注 / 关闭弹窗 |
+| `Esc` | 退出专注 / 关闭弹窗 / 收起 AI 助手 |
 
 ## 几个约定
 
@@ -112,10 +169,10 @@ STUDIO_PORT=8090 node tools/studio/server.mjs
 | 文件 | 内容 | 会提交吗 |
 | --- | --- | --- |
 | `src/content/posts/*.md` | 文章源文件 | 会（受保护的除外） |
-| `tools/studio/.studio.json` | 发布偏好 + 图床 Token（本机明文） | 不会 |
+| `tools/studio/.studio.json` | 发布偏好 + 图床 Token + 智谱 / MiniMax 的 API Key 与模型、当前服务商（本机明文） | 不会 |
 | `tools/studio/.studio-habit.json` | 写作习惯统计（每日字数 / 专注 / 连续天数） | 不会 |
 | `tools/studio/drafts/*.json` | 草稿箱 | 不会 |
-| 浏览器 localStorage | 明暗主题、选题标签、上次打开的文章 | — |
+| 浏览器 localStorage | 明暗主题、选题标签、上次打开的文章；AI 助手聊天记录 / 思考开关 / 当前文章开关 / 所选模型 | — |
 
 想从零开始一轮新的坚持，删掉 `.studio-habit.json` 就行。
 
@@ -136,3 +193,4 @@ tools/studio/
 - 「本地预览」按钮会另起一个 `astro dev`（默认 4321），按 `Ctrl+C` 退出 Studio 时会一并关掉它；直接关窗口则可能残留，需要到任务管理器结束 `node`。
 - 发布用的是本机 git 凭据，和你平时在终端 `git push` 完全一样。
 - 每日提醒依赖 Windows 通知中心；如果系统关掉了通知权限，会退化成托盘气泡，再不行就静默失败（不影响写作）。
+- AI 助手除了请求当前服务商（智谱或 MiniMax）的接口外不联网；发出去的内容 = 你的提问 + 最近几轮对话 +（若开着）选中的文字 / 当前文章正文。不想发正文就把上下文条里的「当前文章」关掉。

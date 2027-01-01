@@ -699,6 +699,7 @@ async function openArticle(slug, { force = false } = {}) {
     }
     state.habitDirty.cats = {};
     markClean();
+    aiClearSelection();
     $('#empty').hidden = true;
     $('#statFile').textContent = `${a.slug}.md`;
     localStorage.setItem('studio-last', slug);
@@ -1089,7 +1090,7 @@ function bindEvents() {
   /* 表单改动 */
   const dirtyFields = ['#title', '#fDate', '#fDescription', '#fPdf', '#fPassword', '#fSlug', '#fNewPostTag'];
   dirtyFields.forEach(sel => {
-    $(sel).addEventListener('input', () => { markDirty(); updateUrlPreview(); updateTitleMeta(); });
+    $(sel).addEventListener('input', () => { markDirty(); updateUrlPreview(); updateTitleMeta(); if (sel === '#title') aiRenderCtx(); });
   });
   $('#fHot').addEventListener('change', markDirty);
 
@@ -1229,6 +1230,7 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === 'Escape') {
+      if (aiEscClose()) return;
       if (state.focus) { setFocus(false); return; }
       if (!$('#draftMask').hidden) { $('#draftMask').hidden = true; return; }
       if (!$('#newMask').hidden) { closeNewModal(); return; }
@@ -1236,6 +1238,7 @@ function bindEvents() {
     if (!mod) return;
     const k = e.key.toLowerCase();
     if (k === 's') { e.preventDefault(); save(); }
+    else if (k === 'a' && e.shiftKey) { e.preventDefault(); aiToggle(); }
     else if (k === 'p' && e.shiftKey) { e.preventDefault(); publish(); }
     else if (k === 'n' && e.shiftKey) { e.preventDefault(); openNewModal(); }
     else if (k === 'f' && e.shiftKey) { e.preventDefault(); setFocus(!state.focus); }
@@ -1634,6 +1637,989 @@ function ibLightboxClose() {
   });
 })();
 
+/* ─────────────────────── AI 助手（智谱 GLM） ───────────────────────
+   随叫随到：顶栏「助手」/ Ctrl+Shift+A / 连按两下 Ctrl 呼出，Esc 收起。
+   抽屉浮在右侧（不挤正文、不重排编辑器）；选中正文后唤出可一键润色/改写/续写，
+   结果能直接写回编辑器。Key 存本机 .studio.json，请求走本地服务代理。 */
+
+const AI_SYS = [
+  '你是「Studio」写作工作台里的 AI 助手，服务于一位中文博客作者（博客分类：记录、文学、理论、学习、生活、评论）。',
+  '说话直接、有用，不寒暄、不客套。',
+  '— 问问题时：先给结论，再给必要的解释；不确定就直说。',
+  '— 写作任务（润色、改写、扩写、精简、续写、翻译等）：直接输出能用的成品，不要解释你改了什么，也不要复述原文。',
+  '— 用 Markdown 输出；数学公式用 $…$ 或 $$…$$；代码放围栏代码块并标注语言。',
+].join('\n');
+
+const AI_MODELS_FALLBACK = [
+  { id: 'glm-4-flash', name: 'GLM-4-Flash', note: '免费 · 最快' },
+  { id: 'glm-4.6', name: 'GLM-4.6', note: '自动思考' },
+  { id: 'glm-5', name: 'GLM-5', note: '旗舰' },
+];
+
+/** 设置面板里各家服务商的说明文案（固定常量，不拼接用户输入） */
+const AI_PROVIDER_META = {
+  zhipu: {
+    keyHint: '在 <a href="https://open.bigmodel.cn/usercenter/apikeys" target="_blank" rel="noopener">智谱开放平台 → API Keys</a> 创建，一般形如 <span class="mono">xxxx.xxxx</span>。',
+    modelHint: '日常免费问答用 <span class="mono">glm-4-flash</span>；要推理换 <span class="mono">glm-4.6</span> / <span class="mono">glm-5</span> 等。可下拉选，也可直接填任意模型 ID；对话时右上角也能随时切。',
+    modelPlaceholder: 'glm-4-flash',
+    basePlaceholder: 'https://open.bigmodel.cn/api/paas/v4',
+  },
+  minimax: {
+    keyHint: '在 <a href="https://platform.minimax.cn/console/plan" target="_blank" rel="noopener">MiniMax 开放平台</a> 获取订阅 Key（国际站 platform.minimax.io，地址换成 api.minimax.io/v1）。',
+    modelHint: '默认 <span class="mono">MiniMax-M3.1-Flash</span>；旗舰 <span class="mono">MiniMax-M4</span>；想关思考用 <span class="mono">MiniMax-M3</span> 或 <span class="mono">DeepSeek-Flash</span>。也可直接填别的模型 ID。',
+    modelPlaceholder: 'MiniMax-M3.1-Flash',
+    basePlaceholder: 'https://api.minimax.cn/v1',
+  },
+};
+
+const AI_QUICK_SEL = [
+  { id: 'polish', label: '润色', mode: 'replace', tip: '保留原意和语气，改得更准确流畅', prompt: '请润色上面的文字：保留原意和我的语气，让表达更准确、流畅、有节奏；只输出润色后的文字，不要任何说明。' },
+  { id: 'rewrite', label: '改写', mode: 'replace', tip: '换一种表达，意思不变', prompt: '请改写上面的文字：换一种表达方式，意思不变；只输出改写后的文字，不要任何说明。' },
+  { id: 'expand', label: '扩写', mode: 'replace', tip: '写得更充实，约 1.5–2 倍', prompt: '请把上面的文字扩写得更充实（大约 1.5 到 2 倍），补充细节或论证，不要注水；只输出扩写后的文字，不要任何说明。' },
+  { id: 'shorten', label: '精简', mode: 'replace', tip: '压到六成左右，保留关键信息', prompt: '请把上面的文字精简到六成左右，保留关键信息；只输出精简后的文字，不要任何说明。' },
+  { id: 'continue', label: '续写', mode: 'insert', tip: '顺着这段话往下写一两段', prompt: '请顺着上面的文字继续往下写一到两段，保持同样的语气和节奏；只输出续写出来的内容。' },
+  { id: 'explain', label: '解释', mode: 'none', tip: '讲讲它在说什么、难在哪', prompt: '请解释上面这段文字的意思、背景或难点，讲清楚就行。' },
+];
+
+const AI_QUICK_ART = [
+  { id: 'summary', label: '写摘要', mode: 'none', needArticle: true, tip: '给当前文章写列表页摘要', prompt: '请为当前文章写一段摘要（100 字以内，适合放在文章列表当 description）；只输出摘要本身。' },
+  { id: 'titles', label: '起标题', mode: 'none', needArticle: true, tip: '给 5 个候选标题', prompt: '请根据当前文章拟 5 个候选标题，并各用一句话说明风格差异。' },
+  { id: 'proof', label: '查错', mode: 'none', needArticle: true, tip: '找错别字、病句、标点问题', prompt: '请检查当前文章的错别字、病句和标点问题，按「原文 → 建议」逐条列出；没问题的部分不用提。' },
+  { id: 'ending', label: '续写结尾', mode: 'insert', needArticle: true, tip: '顺着结尾再写两三段', prompt: '请顺着当前文章的结尾续写两到三段，保持全文的语气与节奏；只输出续写出来的内容。' },
+];
+
+const AI_SEL_MAX = 6000;       // 选中文字送入模型的上限（字符）
+const AI_ARTICLE_MAX = 6000;   // 当前文章送入模型的上限（字符）
+
+const ai = {
+  open: false,
+  setup: false,
+  cfg: null,
+  cfgError: '',
+  messages: [],
+  streaming: false,
+  ctrl: null,
+  sel: null,           // { text, range, ta } —— 正文里最近一次选区
+  think: false,        // 思考模式开关（本地记住）
+  useArticle: true,    // 自由提问时是否带上当前文章（本地记住）
+  paintTimer: 0,
+};
+
+/* —— 小工具 —— */
+
+function aiThinkingSupport(model) {
+  const m = String(model || '').trim().toLowerCase();
+  if (!m) return 'none';
+  const lists = [];
+  if (ai.cfg) {
+    if (Array.isArray(ai.cfg.models)) lists.push(ai.cfg.models);
+    if (Array.isArray(ai.cfg.providers)) ai.cfg.providers.forEach(p => { if (Array.isArray(p.models)) lists.push(p.models); });
+  }
+  lists.push(AI_MODELS_FALLBACK);
+  for (const list of lists) {
+    const hit = list.find(x => String(x.id || '').toLowerCase() === m);
+    if (hit && hit.think) return hit.think;
+  }
+  // 手填的模型不在清单里：智谱按命名规则推断；其余按不支持处理（不发 thinking，最安全）
+  if (/^glm-(z1|4\.7|4\.5v|4\.7v)/.test(m)) return 'always';
+  if (/^glm-5\.[34]/.test(m)) return 'always';
+  if (/^glm-4\.[56]/.test(m) || /^glm-5(\.|$|-)/.test(m)) return 'optional';
+  return 'none';
+}
+
+function aiModel() {
+  return (ai.cfg && (ai.cfg.model || ai.cfg.defaultModel)) || 'glm-4-flash';
+}
+
+function aiHasKey() {
+  return !!(ai.cfg && ai.cfg.hasKey);
+}
+
+function aiCfgStatus(msg, isErr) {
+  const el = $('#aiCfgStatus');
+  if (!el) return;
+  el.textContent = msg || '—';
+  el.classList.toggle('err', !!isErr);
+  el.classList.toggle('ok', !isErr && !!msg && msg !== '—' && !/^正在/.test(msg));
+}
+
+function aiLoadState() {
+  try { ai.think = localStorage.getItem('studio-ai-thinking') === '1'; } catch { /* ignore */ }
+  try { ai.useArticle = localStorage.getItem('studio-ai-article') !== '0'; } catch { /* ignore */ }
+  try {
+    const raw = JSON.parse(localStorage.getItem('studio-ai-msgs') || '[]');
+    if (Array.isArray(raw)) {
+      ai.messages = raw.filter(m => m && (m.role === 'user' || m.role === 'assistant')
+        && typeof m.content === 'string'
+        && (m.role === 'user' || m.content.trim() || m.err));
+    }
+  } catch { ai.messages = []; }
+}
+
+function aiPersist() {
+  try {
+    const list = ai.messages
+      .filter(m => !m.streaming)
+      .map(m => ({
+        role: m.role, content: m.content || '', reasoning: m.reasoning || '',
+        api: m.api || '', tags: m.tags || null, mode: m.mode || '',
+        err: m.err || '', model: m.model || '', stopped: !!m.stopped,
+      }));
+    while (list.length > 40) list.shift();
+    let json = JSON.stringify(list);
+    while (json.length > 150000 && list.length > 1) { list.shift(); json = JSON.stringify(list); }
+    localStorage.setItem('studio-ai-msgs', json);
+  } catch { /* ignore */ }
+}
+
+/* —— 配置 / 模型 —— */
+
+function aiFillModelOptions() {
+  const sel = $('#aiModel');
+  const dl = $('#aiModelList');
+  const cfg = ai.cfg || {};
+  const base = Array.isArray(cfg.models) && cfg.models.length ? cfg.models : AI_MODELS_FALLBACK;
+  const list = base.map(m => ({ ...m }));
+  const cur = aiModel();
+  if (!list.some(m => m.id === cur)) list.unshift({ id: cur, name: cur, note: '自定义' });
+  if (sel) {
+    sel.innerHTML = list.map(m => `<option value="${esc(m.id)}">${esc(m.name)}${m.note ? ' · ' + esc(m.note) : ''}</option>`).join('');
+    sel.value = cur;
+    sel.title = `当前模型：${cur}（点击切换）`;
+  }
+  if (dl) {
+    dl.innerHTML = list.map(m => `<option value="${esc(m.id)}">${esc(m.name)}${m.note ? ' · ' + esc(m.note) : ''}</option>`).join('');
+  }
+  const m = $('#aiCfgModel');
+  if (m && document.activeElement !== m) m.value = cur;
+  const b = $('#aiCfgBase');
+  if (b && document.activeElement !== b) b.value = cfg.base || '';
+  const k = $('#aiKey');
+  if (k) {
+    k.value = '';
+    k.placeholder = cfg.hasKey ? `${cfg.keyMasked || '已保存'}（已保存，留空不改）` : '粘贴 API Key';
+  }
+  // 设置面板：服务商下拉 + 对应提示
+  const ps = $('#aiProvider');
+  if (ps && Array.isArray(cfg.providers) && cfg.providers.length) {
+    ps.innerHTML = cfg.providers.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    ps.value = cfg.provider || 'zhipu';
+  }
+  const curP = cfg.provider || 'zhipu';
+  const meta = AI_PROVIDER_META[curP] || AI_PROVIDER_META.zhipu;
+  const kh = $('#aiKeyHint'); if (kh) kh.innerHTML = meta.keyHint;
+  const mh = $('#aiModelHint'); if (mh) mh.innerHTML = meta.modelHint;
+  if (m) m.placeholder = meta.modelPlaceholder;
+  if (b) b.placeholder = meta.basePlaceholder;
+}
+
+function aiSyncViews() {
+  const needSetup = ai.setup || !aiHasKey();
+  const chat = $('#aiChat');
+  const setup = $('#aiSetup');
+  if (chat) chat.hidden = needSetup;
+  if (setup) setup.hidden = !needSetup;
+  const model = $('#aiModel');
+  if (model) model.disabled = needSetup;
+  const btnNew = $('#aiNew');
+  if (btnNew) btnNew.disabled = needSetup;
+  const gear = $('#aiGear');
+  if (gear) gear.classList.toggle('on', ai.setup);
+  const back = $('#aiBackChat');
+  if (back) back.hidden = !aiHasKey();
+  if (needSetup && ai.cfgError) aiCfgStatus(ai.cfgError, true);
+}
+
+async function aiLoadCfg() {
+  try {
+    ai.cfg = await api('/api/ai/config');
+    ai.cfgError = '';
+  } catch (e) {
+    const m = (e && e.message) || '';
+    ai.cfgError = /404|接口不存在/.test(m)
+      ? '后端服务还是旧版本：请关掉 Studio 窗口，重新双击 start.cmd 启动后再用助手。'
+      : '读取 AI 配置失败：' + m;
+  }
+  aiFillModelOptions();
+  aiSyncViews();
+  aiRenderCtx();
+  aiRenderQuick();
+}
+
+/* —— 渲染：输入区上下文 / 快捷动作 —— */
+
+function aiCtx() {
+  const hasArt = !!(state.current && state.vditor);
+  const title = hasArt ? (($('#title').value || state.current.title || state.current.slug || '').trim()) : '';
+  const sel = ai.sel && ai.sel.text ? ai.sel.text : '';
+  return { hasArt, title, sel };
+}
+
+function aiRenderCtx() {
+  const box = $('#aiCtx');
+  if (!box) return;
+  const { hasArt, title, sel } = aiCtx();
+  const chips = [];
+  const short = title.length > 12 ? title.slice(0, 12) + '…' : title;
+  if (hasArt) {
+    const on = ai.useArticle;
+    chips.push(`<button type="button" class="ai-chip${on ? ' on' : ''}" data-ai-ctx="article" title="${on ? '发送时会带上当前文章的标题和正文（最多 ' + AI_ARTICLE_MAX + ' 字）' : '已关闭：发送时不带当前文章'}"
+      >${on ? '✓ ' : ''}当前文章<span class="ai-chip-sub">${esc(short)}</span></button>`);
+  } else {
+    chips.push(`<button type="button" class="ai-chip" data-ai-ctx="article" disabled title="先打开一篇文章">当前文章 · 未打开</button>`);
+  }
+  if (sel) {
+    chips.push(`<button type="button" class="ai-chip on" data-ai-ctx="sel" title="发送时带上选中的文字；点一下移除">已选中 ${countWords(sel)} 字 ✕</button>`);
+  }
+  const cap = aiThinkingSupport(aiModel());
+  const on = ai.think && cap !== 'none';
+  const tTitle = cap === 'none'
+    ? '当前模型不支持思考模式；开启后切到支持思考的模型生效'
+    : cap === 'always'
+      ? '当前模型强制思考，关不掉'
+      : '思考模式：开启后模型先推理再回答，更准但更慢（当前：' + (ai.think ? '开' : '关') + '）';
+  chips.push(`<button type="button" class="ai-chip${on ? ' on' : ''}${cap === 'none' ? ' dim' : ''}" data-ai-ctx="think" title="${esc(tTitle)}"
+    >思考${cap === 'always' ? ' · 强制' : cap === 'optional' ? (ai.think ? ' · 开' : ' · 关') : ''}</button>`);
+  box.innerHTML = chips.join('');
+}
+
+function aiRenderQuick() {
+  const box = $('#aiQuick');
+  if (!box) return;
+  const { hasArt, sel } = aiCtx();
+  const list = sel ? AI_QUICK_SEL : AI_QUICK_ART;
+  box.innerHTML = list.map(q => {
+    const dis = q.needArticle && !hasArt;
+    return `<button type="button" class="ai-q" data-ai-quick="${q.id}"${dis ? ' disabled' : ''} title="${esc(dis ? '先打开一篇文章' : q.tip)}">${esc(q.label)}</button>`;
+  }).join('');
+}
+
+/* —— 渲染：消息 —— */
+
+function aiInline(text) {
+  let s = esc(text);
+  const codes = [];
+  s = s.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000'; });
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`);
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+  s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + codes[Number(i)] + '</code>');
+  return s;
+}
+
+/** 极简 Markdown 渲染：先转义再加标签，模型输出里的 HTML 不会被执行 */
+function aiMarkdown(md) {
+  const lines = String(md || '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let para = [];
+  let list = null;
+  const flushPara = () => { if (para.length) { out.push('<p>' + para.map(aiInline).join('<br>') + '</p>'); para = []; } };
+  const flushList = () => {
+    if (!list) return;
+    out.push('<' + list.type + '>' + list.items.map(it => '<li>' + aiInline(it) + '</li>').join('') + '</' + list.type + '>');
+    list = null;
+  };
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = line.match(/^\s*(```|~~~)\s*([\w+#.-]*)\s*$/);
+    if (fence) {
+      flushPara(); flushList();
+      const mark = fence[1];
+      const buf = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith(mark)) { buf.push(lines[i]); i++; }
+      i++;
+      out.push('<pre><code>' + esc(buf.join('\n')) + '</code></pre>');
+      continue;
+    }
+    if (!line.trim()) { flushPara(); flushList(); i++; continue; }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h) {
+      flushPara(); flushList();
+      const lv = Math.min(4, h[1].length);
+      out.push(`<h${lv}>${aiInline(h[2].replace(/\s+#+\s*$/, ''))}</h${lv}>`);
+      i++; continue;
+    }
+    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { flushPara(); flushList(); out.push('<hr>'); i++; continue; }
+    const bq = line.match(/^\s*>\s?(.*)$/);
+    if (bq) { flushPara(); flushList(); out.push('<blockquote>' + aiInline(bq[1]) + '</blockquote>'); i++; continue; }
+    const ul = line.match(/^\s*[-*+]\s+(.*)$/);
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (ul || ol) {
+      flushPara();
+      const type = ul ? 'ul' : 'ol';
+      if (list && list.type !== type) flushList();
+      if (!list) list = { type, items: [] };
+      list.items.push(ul ? ul[1] : ol[1]);
+      i++; continue;
+    }
+    flushList();
+    para.push(line);
+    i++;
+  }
+  flushPara(); flushList();
+  return out.join('\n') || '<p></p>';
+}
+
+function aiThinkHtml(m) {
+  if (!m.reasoning) return '';
+  const thinking = m.streaming && !m.content;
+  return `<details class="ai-think"${thinking ? ' open' : ''}><summary>思考过程<span class="mono">${m.reasoning.length} 字${thinking ? ' · 思考中…' : ''}</span></summary>`
+    + `<div class="ai-think-body">${esc(m.reasoning)}</div></details>`;
+}
+
+function aiMsgHtml(m, idx) {
+  if (m.role === 'user') {
+    const tags = (m.tags || []).map(t => `<span class="ai-tag">${esc(t)}</span>`).join('');
+    return `<div class="ai-msg user" data-i="${idx}">
+      <div class="ai-who">你${tags}</div>
+      <div class="ai-text">${esc(m.content)}</div>
+    </div>`;
+  }
+  const body = m.content
+    ? `<div class="ai-md">${aiMarkdown(m.content)}${m.streaming ? '<span class="ai-cursor"></span>' : ''}</div>`
+    : (m.streaming ? '<div class="ai-md"><span class="ai-cursor"></span></div>' : '');
+  const err = m.err ? `<div class="ai-err">${esc(m.err)}</div>` : '';
+  const note = m.stopped && m.content ? '<div class="ai-note">已停止生成</div>' : '';
+  const acts = (!m.streaming)
+    ? `<div class="ai-acts">
+        ${m.content ? `<button type="button" data-ai-act="copy" data-i="${idx}">复制</button>
+        <button type="button" data-ai-act="insert" data-i="${idx}" title="把这段内容写进正文光标处（没有光标就接在末尾）">插入正文</button>` : ''}
+        ${m.mode === 'replace' ? `<button type="button" data-ai-act="replace" data-i="${idx}" title="用这段内容替换当初选中的文字">替换选中</button>` : ''}
+        <button type="button" data-ai-act="retry" data-i="${idx}">重试</button>
+        <span class="ai-meta mono">${esc(m.model || '')}</span>
+      </div>`
+    : '';
+  return `<div class="ai-msg bot" data-i="${idx}">
+    <div class="ai-who">助手</div>
+    ${aiThinkHtml(m)}${body}${err}${note}${acts}
+  </div>`;
+}
+
+function aiRenderMsgs(scroll) {
+  const box = $('#aiMsgs');
+  if (!box) return;
+  if (!ai.messages.length) {
+    box.innerHTML = `<div class="ai-empty">
+      <div class="ai-empty-mark">✦</div>
+      <p>随叫随到：<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> 或 <b>连按两下 Ctrl</b> 呼出 / 收起。</p>
+      <ul>
+        <li>直接打字提问，<b>Enter</b> 发送。</li>
+        <li>在正文里<b>选中一段字</b>再唤出，可一键润色 / 改写 / 扩写 / 精简 / 续写。</li>
+        <li>回答可以「插入正文」或「替换选中」直接写回编辑器。</li>
+      </ul>
+    </div>`;
+    return;
+  }
+  box.innerHTML = ai.messages.map(aiMsgHtml).join('');
+  if (scroll !== false) box.scrollTop = box.scrollHeight;
+}
+
+function aiScrollBottom(force) {
+  const box = $('#aiMsgs');
+  if (!box) return;
+  if (!force && box.scrollHeight - box.scrollTop - box.clientHeight > 90) return; // 用户往上翻了就不抢滚动
+  box.scrollTop = box.scrollHeight;
+}
+
+function aiPaintStream(m) {
+  const box = $('#aiMsgs');
+  if (!box) return;
+  const idx = ai.messages.indexOf(m);
+  const el = box.querySelector(`.ai-msg.bot[data-i="${idx}"]`);
+  if (!el) { aiRenderMsgs(true); return; }
+  const body = m.content
+    ? `<div class="ai-md">${aiMarkdown(m.content)}<span class="ai-cursor"></span></div>`
+    : '<div class="ai-md"><span class="ai-cursor"></span></div>';
+  el.innerHTML = `<div class="ai-who">助手</div>${aiThinkHtml(m)}${body}${m.err ? `<div class="ai-err">${esc(m.err)}</div>` : ''}`;
+  aiScrollBottom(false);
+}
+
+function aiSchedulePaint(m) {
+  if (ai.paintTimer) return;
+  ai.paintTimer = setTimeout(() => {
+    ai.paintTimer = 0;
+    if (m.streaming) aiPaintStream(m);
+  }, 60);
+}
+
+/* —— 上下文拼装 —— */
+
+function aiArticleBlock() {
+  if (!state.current || !state.vditor) return '';
+  const title = (($('#title') && $('#title').value) || state.current.title || state.current.slug || '').trim();
+  let body = '';
+  try { body = (state.vditor.getValue() || '').trim(); } catch { body = ''; }
+  if (!body) return `【当前文章】\n标题：${title}\n（正文还是空的）`;
+  const cut = body.length > AI_ARTICLE_MAX ? `\n…（正文较长，只截取前 ${AI_ARTICLE_MAX} 字，全文约 ${body.length} 字）` : '';
+  return `【当前文章】\n标题：${title}\n正文：\n${body.slice(0, AI_ARTICLE_MAX)}${cut}`;
+}
+
+function aiArticleLabel() {
+  const title = (($('#title') && $('#title').value) || (state.current && state.current.title) || '').trim();
+  return '《' + (title.length > 14 ? title.slice(0, 14) + '…' : (title || '当前文章')) + '》';
+}
+
+function aiSelectionBlock() {
+  const raw = ai.sel && ai.sel.text ? ai.sel.text : '';
+  if (!raw.trim()) return null;
+  return { text: `【选中的文字】\n${raw.slice(0, AI_SEL_MAX)}`, label: `选中 ${countWords(raw)} 字` };
+}
+
+function aiComposeFree(instruction) {
+  const blocks = [];
+  const tags = [];
+  const sel = aiSelectionBlock();
+  if (sel) { blocks.push(sel.text); tags.push(sel.label); }
+  if (ai.useArticle && state.current && state.vditor) {
+    blocks.push(aiArticleBlock());
+    tags.push(aiArticleLabel());
+  }
+  blocks.push(instruction);
+  return { apiText: blocks.join('\n\n'), tags };
+}
+
+/* —— 请求 / 流式接收 —— */
+
+function aiPayloadMessages() {
+  const sys = { role: 'system', content: `${AI_SYS}\n今天是 ${today()}。` };
+  const list = [];
+  for (const m of ai.messages) {
+    if (m.streaming) continue;
+    if (m.role === 'user') list.push({ role: 'user', content: String(m.api || m.content || '').slice(0, 20000) });
+    else if (m.content && m.content.trim()) list.push({ role: 'assistant', content: m.content.slice(0, 14000) });
+  }
+  // 只带最近 8 条历史 + 当前这条
+  return [sys, ...list.slice(-9)];
+}
+
+async function aiSend({ display, apiText, tags = [], mode = 'none' }) {
+  if (!aiHasKey()) { ai.setup = true; aiSyncViews(); toast('先填一下 API Key', true); return; }
+  const model = aiModel();
+  const userMsg = { role: 'user', content: display, api: apiText, tags };
+  const asstMsg = { role: 'assistant', content: '', reasoning: '', model, mode, streaming: true };
+  ai.messages.push(userMsg, asstMsg);
+  aiRenderMsgs(true);
+  ai.streaming = true;
+  ai.ctrl = new AbortController();
+  aiUpdateSendBtn();
+
+  const payload = {
+    model,
+    thinking: ai.think && aiThinkingSupport(model) !== 'none',
+    messages: aiPayloadMessages(),
+  };
+
+  try {
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'X-Studio': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: ai.ctrl.signal,
+    });
+    if (!res.ok || !res.body) {
+      let msg = `请求失败（${res.status}）`;
+      try { const j = await res.json(); if (j && j.error) msg = j.error; } catch { /* ignore */ }
+      throw new Error(msg);
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let j;
+        try { j = JSON.parse(line); } catch { continue; }
+        if (j.r) asstMsg.reasoning += j.r;
+        if (j.t) asstMsg.content += j.t;
+        if (j.e) asstMsg.err = j.e;
+        aiSchedulePaint(asstMsg);
+      }
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') asstMsg.stopped = true;
+    else asstMsg.err = (e && e.message) ? e.message : '请求失败';
+  } finally {
+    if (ai.paintTimer) { clearTimeout(ai.paintTimer); ai.paintTimer = 0; }
+    ai.streaming = false;
+    ai.ctrl = null;
+    asstMsg.streaming = false;
+    if (!asstMsg.content && !asstMsg.err) asstMsg.err = asstMsg.stopped ? '已停止' : '模型没有返回内容';
+    if (asstMsg.stopped && !asstMsg.content) asstMsg.err = '已停止';
+    aiUpdateSendBtn();
+    aiRenderMsgs(true);
+    aiPersist();
+  }
+}
+
+function aiUpdateSendBtn() {
+  const b = $('#aiSend');
+  if (!b) return;
+  b.textContent = ai.streaming ? '停止' : '发送';
+  b.classList.toggle('btn-accent', !ai.streaming);
+  b.classList.toggle('btn-danger', ai.streaming);
+  b.title = ai.streaming ? '停止生成' : '发送 (Enter)';
+}
+
+function aiStop() {
+  if (ai.ctrl) { try { ai.ctrl.abort(); } catch { /* ignore */ } }
+}
+
+async function aiSubmit() {
+  if (ai.streaming) { toast('还在生成，先等一下或点「停止」', true); return; }
+  if (!aiHasKey()) { ai.setup = true; aiSyncViews(); toast('先填一下 API Key', true); return; }
+  const input = $('#aiInput');
+  const text = input.value.trim();
+  if (!text) { input.focus(); return; }
+  const { apiText, tags } = aiComposeFree(text);
+  input.value = '';
+  aiAutoGrow();
+  await aiSend({ display: text, apiText, tags, mode: 'none' });
+}
+
+async function aiQuickRun(id) {
+  if (ai.streaming) { toast('还在生成，先等一下或点「停止」', true); return; }
+  if (!aiHasKey()) { ai.setup = true; aiSyncViews(); toast('先填一下 API Key', true); return; }
+  const { hasArt, sel } = aiCtx();
+  const q = (sel ? AI_QUICK_SEL : AI_QUICK_ART).find(x => x.id === id);
+  if (!q) return;
+  if (q.needArticle && !hasArt) { toast('先打开一篇文章', true); return; }
+  const blocks = [];
+  const tags = [];
+  if (!q.needArticle) {
+    if (!sel) { toast('先在正文里选中一段文字', true); return; }
+    blocks.push(aiSelectionBlock().text);
+    tags.push(`选中 ${countWords(sel)} 字`);
+  } else {
+    blocks.push(aiArticleBlock());
+    tags.push(aiArticleLabel());
+  }
+  blocks.push(q.prompt);
+  await aiSend({ display: q.label, apiText: blocks.join('\n\n'), tags, mode: q.mode });
+}
+
+async function aiRetry(i) {
+  if (ai.streaming) { toast('还在生成，先等一下', true); return; }
+  const a = ai.messages[i];
+  const u = ai.messages[i - 1];
+  if (!a || !u || a.role !== 'assistant' || u.role !== 'user') return;
+  ai.messages.splice(i - 1, 2);
+  await aiSend({ display: u.content, apiText: u.api || u.content, tags: u.tags || [], mode: a.mode || 'none' });
+}
+
+function aiNewChat() {
+  if (ai.streaming) aiStop();
+  ai.messages = [];
+  ai.paintTimer = 0;
+  aiPersist();
+  aiRenderMsgs(true);
+  aiScrollBottom(true);
+  const input = $('#aiInput');
+  if (input && ai.open && !$('#aiChat').hidden) input.focus();
+}
+
+/* —— 写回编辑器 —— */
+
+function aiEditorEl() {
+  const v = state.vditor && state.vditor.vditor;
+  if (!v) return null;
+  const mode = v.currentMode || 'ir';
+  const obj = v[mode] || v.ir;
+  return obj && obj.element ? obj.element : null;
+}
+
+/**
+ * 把 AI 结果写进编辑器。
+ * replace=true：替换当初选中的文字；否则插到正文（有光标就接在光标/选区后面，没有就接在文末）。
+ */
+function aiApply(text, replace) {
+  if (!state.current) { toast('先打开一篇文章再写入', true); return false; }
+  const content = String(text || '').trim();
+  if (!content) { toast('内容是空的', true); return false; }
+  const el = aiEditorEl();
+  if (!state.vditor || !el) { toast('编辑器还没准备好', true); return false; }
+
+  const saved = ai.sel && ai.sel.range && ai.sel.range.startContainer && ai.sel.range.startContainer.isConnected
+    ? ai.sel.range : null;
+  let ok = false;
+
+  try { state.vditor.focus(); } catch { /* ignore */ }
+
+  if (el.tagName === 'TEXTAREA') {
+    const v = el.value || '';
+    let s = v.length;
+    let e = v.length;
+    if (ai.sel && ai.sel.ta) {
+      s = replace ? ai.sel.ta.start : ai.sel.ta.end;
+      e = replace ? ai.sel.ta.end : ai.sel.ta.end;
+    }
+    try {
+      el.focus();
+      el.setSelectionRange(s, e);
+      ok = document.execCommand('insertText', false, content);
+    } catch { ok = false; }
+    if (!ok) {
+      el.value = v.slice(0, s) + content + v.slice(e);
+      const pos = s + content.length;
+      try { el.setSelectionRange(pos, pos); } catch { /* ignore */ }
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      ok = true;
+    }
+  } else {
+    const sel = window.getSelection();
+    try {
+      if (replace && saved) {
+        sel.removeAllRanges();
+        sel.addRange(saved);
+      } else if (saved) {
+        const r = saved.cloneRange();
+        r.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      } else {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        r.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+      ok = document.execCommand('insertText', false, content);
+    } catch { ok = false; }
+  }
+
+  if (!ok) { toast('自动写入没成功，请点「复制」后手动粘贴', true); return false; }
+
+  // 纯文本进来的 Markdown 在 IR 模式里会显示成 ** 原文；重渲染一遍让它变成带格式的节点
+  // （setValue 不清滚动位置，已实测；源码模式本来就是 Markdown，不用重排）
+  try {
+    const v = state.vditor.vditor;
+    if (v && v.currentMode !== 'sv') {
+      state.vditor.setValue(state.vditor.getValue());
+    }
+  } catch { /* 重渲染失败也不影响已写入的内容 */ }
+
+  // 这是 AI 写的，不算「自己敲键盘」的写作字数
+  state.lastInputAt = 0;
+  state.lastWords = editorWords();
+  markDirty();
+  if (replace) ai.sel = null;
+  aiRenderCtx();
+  aiRenderQuick();
+  toast(replace ? '已替换选中文字' : '已写入正文');
+  return true;
+}
+
+/* —— 选区跟踪 —— */
+
+function aiCaptureSelection() {
+  if (!state.vditor) return;
+  const el = aiEditorEl();
+  const sel = window.getSelection();
+  if (!el || !sel) return;
+
+  // 源码/文本域模式：没有 DOM 选区，记 textarea 的起止位置
+  if (el.tagName === 'TEXTAREA') {
+    if (document.activeElement !== el) return;
+    const s = el.selectionStart || 0;
+    const e = el.selectionEnd || 0;
+    const next = e > s ? { text: (el.value || '').slice(s, e), range: null, ta: { start: s, end: e } } : null;
+    if ((next && next.text) !== (ai.sel && ai.sel.text) || (!next !== !ai.sel)) {
+      ai.sel = next && next.text.trim() ? next : null;
+      aiRenderCtx();
+      aiRenderQuick();
+    }
+    return;
+  }
+
+  if (!sel.rangeCount || !sel.anchorNode || !el.contains(sel.anchorNode)) return; // 面板里的选区：保留正文选区
+  if (sel.isCollapsed) {
+    if (ai.sel) { ai.sel = null; aiRenderCtx(); aiRenderQuick(); }
+    return;
+  }
+  const text = sel.toString();
+  if (!text.trim()) return;
+  ai.sel = { text, range: sel.getRangeAt(0).cloneRange(), ta: null };
+  aiRenderCtx();
+  aiRenderQuick();
+}
+
+function aiClearSelection() {
+  if (ai.sel) ai.sel = null;
+  aiRenderCtx();
+  aiRenderQuick();
+}
+
+/* —— 开关面板 —— */
+
+function aiOpenPanel() {
+  if (ai.open) return;
+  ai.open = true;
+  document.body.classList.add('ai-open'); // 让布局把右侧 400px 让给抽屉（见 app.css 末尾）
+  const p = $('#aiPanel');
+  p.classList.add('open');
+  p.setAttribute('aria-hidden', 'false');
+  const btn = $('#btnAi');
+  if (btn) btn.classList.add('on');
+  aiRenderCtx();
+  aiRenderQuick();
+  aiRenderMsgs(true);
+  aiLoadCfg().catch(() => {});
+  setTimeout(() => {
+    if (!ai.open) return;
+    if (aiHasKey() && !ai.setup) {
+      const input = $('#aiInput');
+      if (input) input.focus();
+    }
+  }, 40);
+}
+
+function aiClosePanel() {
+  if (!ai.open) return;
+  ai.open = false;
+  document.body.classList.remove('ai-open');
+  const p = $('#aiPanel');
+  const hadFocus = p.contains(document.activeElement);
+  p.classList.remove('open');
+  p.setAttribute('aria-hidden', 'true');
+  const btn = $('#btnAi');
+  if (btn) btn.classList.remove('on');
+  if (aiHasKey() && !ai.setup) aiPersist();
+  // 从面板里收起的，把焦点还给编辑器，接着写
+  if (hadFocus && state.vditor && state.current) {
+    try { state.vditor.focus(); } catch { /* ignore */ }
+  }
+}
+
+function aiToggle() { ai.open ? aiClosePanel() : aiOpenPanel(); }
+
+/** 供全局 Esc 链调用：面板开着且没有更高优先级弹窗时，先收面板 */
+function aiEscClose() {
+  if (!ai.open) return false;
+  const modalOpen = !$('#draftMask').hidden || !$('#newMask').hidden || !$('#ibAlbumMask').hidden;
+  if (modalOpen) return false;
+  aiClosePanel();
+  return true;
+}
+
+function aiAutoGrow() {
+  const ta = $('#aiInput');
+  if (!ta) return;
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(160, Math.max(34, ta.scrollHeight)) + 'px';
+}
+
+/* —— 设置视图 —— */
+
+async function aiSaveCfg() {
+  const key = ($('#aiKey').value || '').trim();
+  const model = ($('#aiCfgModel').value || '').trim();
+  const base = ($('#aiCfgBase').value || '').trim();
+  const provider = ($('#aiProvider') && $('#aiProvider').value) || '';
+  const body = { base };
+  if (provider) body.provider = provider;
+  if (key) body.key = key;
+  if (model) body.model = model;
+  try {
+    const r = await api('/api/ai/config', { method: 'POST', body });
+    ai.cfg = r;
+    ai.cfgError = '';
+    ai.setup = false;
+    aiFillModelOptions();
+    aiSyncViews();
+    aiRenderCtx();
+    aiRenderQuick();
+    aiCfgStatus(r.hasKey ? `已保存 · ${r.providerName || ''} · Key ${r.keyMasked} · 模型 ${r.model}` : '已保存，但还没填 Key', !r.hasKey);
+    toast('AI 助手配置已保存');
+    if (aiHasKey()) setTimeout(() => { const i = $('#aiInput'); if (i) i.focus(); }, 40);
+  } catch (e) {
+    const m = (e && e.message) || '';
+    aiCfgStatus(/404|接口不存在/.test(m) ? '后端服务还是旧版本：关掉 Studio 窗口后重新双击 start.cmd 启动。' : '保存失败：' + m, true);
+  }
+}
+
+async function aiTestCfg() {
+  const body = {};
+  const key = ($('#aiKey').value || '').trim();
+  const model = ($('#aiCfgModel').value || '').trim();
+  const base = ($('#aiCfgBase').value || '').trim();
+  const provider = ($('#aiProvider') && $('#aiProvider').value) || '';
+  if (provider) body.provider = provider;
+  if (key) body.key = key;
+  if (model) body.model = model;
+  if (base) body.base = base;
+  const pname = ((ai.cfg && ai.cfg.providers) || []).find(p => p.id === (provider || (ai.cfg && ai.cfg.provider)))?.name || '服务商';
+  aiCfgStatus('正在连接 ' + pname + '…');
+  try {
+    const r = await api('/api/ai/test', { method: 'POST', body });
+    aiCfgStatus(r.message || (r.ok ? '连接正常' : '连接失败'), !r.ok);
+  } catch (e) {
+    const m = (e && e.message) || '';
+    aiCfgStatus(/404|接口不存在/.test(m) ? '后端服务还是旧版本：关掉 Studio 窗口后重新双击 start.cmd 启动。' : m, true);
+  }
+}
+
+/* —— 绑定 —— */
+
+function aiBind() {
+  const panel = $('#aiPanel');
+  if (!panel) return;
+
+  $('#btnAi').addEventListener('click', aiToggle);
+  $('#aiClose').addEventListener('click', aiClosePanel);
+  $('#aiNew').addEventListener('click', aiNewChat);
+  $('#aiGear').addEventListener('click', () => {
+    if (!ai.cfg) return;
+    if (!ai.setup && !aiHasKey()) { ai.setup = true; }
+    else ai.setup = !ai.setup;
+    if (!ai.setup) aiCfgStatus('—');
+    aiFillModelOptions();
+    aiSyncViews();
+    if (ai.setup) setTimeout(() => { const k = $('#aiKey'); if (k) k.focus(); }, 40);
+  });
+
+  $('#aiModel').addEventListener('change', async (e) => {
+    const model = e.target.value;
+    if (ai.streaming) aiStop();
+    try {
+      const r = await api('/api/ai/config', { method: 'POST', body: { model } });
+      ai.cfg = r;
+      aiFillModelOptions();
+      aiRenderCtx();
+      toast('模型已切换：' + model + (ai.think && aiThinkingSupport(model) === 'none' ? '（该模型不支持思考）' : ''));
+    } catch (err) {
+      toast('切换模型失败：' + err.message, true);
+      aiFillModelOptions();
+    }
+  });
+
+  const provSel = $('#aiProvider');
+  if (provSel) provSel.addEventListener('change', async (e) => {
+    const provider = e.target.value;
+    if (ai.streaming) aiStop();
+    try {
+      const r = await api('/api/ai/config', { method: 'POST', body: { provider } });
+      ai.cfg = r;
+      aiFillModelOptions();
+      aiSyncViews();
+      aiRenderCtx();
+      aiRenderQuick();
+      aiCfgStatus(r.hasKey
+        ? `已切到 ${r.providerName} · Key ${r.keyMasked} · 模型 ${r.model}`
+        : `已切到 ${r.providerName}：还没填它的 API Key，填好点「保存」`, !r.hasKey);
+    } catch (err) {
+      toast('切换服务商失败：' + err.message, true);
+      aiFillModelOptions();
+    }
+  });
+
+  $('#aiSend').addEventListener('click', () => { if (ai.streaming) aiStop(); else aiSubmit(); });
+
+  const input = $('#aiInput');
+  input.addEventListener('input', aiAutoGrow);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      if (!ai.streaming) aiSubmit();
+    }
+  });
+
+  $('#aiCtx').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ai-ctx]');
+    if (!btn || btn.disabled) return;
+    const k = btn.dataset.aiCtx;
+    if (k === 'article') {
+      ai.useArticle = !ai.useArticle;
+      try { localStorage.setItem('studio-ai-article', ai.useArticle ? '1' : '0'); } catch { /* ignore */ }
+      aiRenderCtx();
+      aiRenderQuick();
+    } else if (k === 'sel') {
+      aiClearSelection();
+    } else if (k === 'think') {
+      ai.think = !ai.think;
+      try { localStorage.setItem('studio-ai-thinking', ai.think ? '1' : '0'); } catch { /* ignore */ }
+      const cap = aiThinkingSupport(aiModel());
+      aiRenderCtx();
+      if (cap === 'none') toast(ai.think ? '已打开思考，但当前模型不支持：切到支持思考的模型后生效' : '已关闭思考');
+      else if (cap === 'always') toast('当前模型强制思考，没法关；换一个可关思考的模型');
+      else toast('思考模式：' + (ai.think ? '开（更准但更慢）' : '关（更快）'));
+    }
+  });
+
+  $('#aiQuick').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ai-quick]');
+    if (!btn || btn.disabled) return;
+    aiQuickRun(btn.dataset.aiQuick);
+  });
+
+  $('#aiMsgs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ai-act]');
+    if (!btn) return;
+    const m = ai.messages[Number(btn.dataset.i)];
+    if (!m) return;
+    const act = btn.dataset.aiAct;
+    if (act === 'copy') ibCopy(m.content, '回答');
+    else if (act === 'insert') aiApply(m.content, false);
+    else if (act === 'replace') aiApply(m.content, true);
+    else if (act === 'retry') aiRetry(Number(btn.dataset.i));
+  });
+
+  $('#aiKeyEye').addEventListener('click', (e) => {
+    const k = $('#aiKey');
+    const show = k.type === 'password';
+    k.type = show ? 'text' : 'password';
+    e.target.textContent = show ? '隐藏' : '显示';
+  });
+  $('#aiSaveCfg').addEventListener('click', aiSaveCfg);
+  $('#aiTestCfg').addEventListener('click', aiTestCfg);
+  $('#aiBackChat').addEventListener('click', () => {
+    ai.setup = false;
+    aiCfgStatus('—');
+    aiFillModelOptions();
+    aiSyncViews();
+    setTimeout(() => { const i = $('#aiInput'); if (i) i.focus(); }, 40);
+  });
+
+  // 选区跟踪
+  document.addEventListener('selectionchange', aiCaptureSelection);
+
+  // 连按两下 Ctrl：随叫随到（不占任何组合键，写字时手不用离开键盘）
+  let ctrlAlone = false;
+  let lastCtrlUp = 0;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Control') return;
+    ctrlAlone = false;
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Control' && !e.repeat) ctrlAlone = true;
+  }, true);
+  document.addEventListener('keyup', (e) => {
+    if (e.key !== 'Control' || !ctrlAlone) return;
+    ctrlAlone = false;
+    if (!$('#draftMask').hidden || !$('#newMask').hidden || !$('#ibAlbumMask').hidden) { lastCtrlUp = 0; return; }
+    const now = performance.now();
+    if (now - lastCtrlUp < 380) { lastCtrlUp = 0; aiToggle(); }
+    else lastCtrlUp = now;
+  }, true);
+}
+
+function aiInit() {
+  aiLoadState();
+  aiBind();
+  aiUpdateSendBtn();
+  aiRenderMsgs(true);
+  aiAutoGrow();
+  return aiLoadCfg();
+}
+
 /* ─────────────────────── 启动 ─────────────────────── */
 
 (async function boot() {
@@ -1654,6 +2640,7 @@ function ibLightboxClose() {
   await loadHabit();
   loadDrafts().catch(() => {});
   loadImgbedConfig().catch(() => {});
+  aiInit().catch(() => {});
 
   const last = localStorage.getItem('studio-last');
   const target = state.posts.find(p => p.slug === last) || state.posts[0];

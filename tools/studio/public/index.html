@@ -139,6 +139,10 @@
       </div>
       <div class="topbar-actions">
         <span class="save-state" id="saveState">未修改</span>
+        <button class="btn" id="btnAi" title="AI 助手（Ctrl+Shift+A，或连按两下 Ctrl）">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9z"/><path d="M18.5 15l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>
+          助手
+        </button>
         <button class="btn" id="btnFocus" title="专注模式 (Ctrl+Shift+F)">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
           <span id="focusLabel">专注</span>
@@ -382,7 +386,17 @@
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> 专注模式</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> 存草稿</li>
             <li><kbd>Ctrl</kbd>+<kbd>K</kbd> 聚焦搜索</li>
-            <li><kbd>Esc</kbd> 退出专注 / 关弹窗</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> 呼出 / 收起 AI 助手（连按两下 <kbd>Ctrl</kbd> 也行）</li>
+            <li><kbd>Esc</kbd> 关助手 / 退出专注 / 关弹窗</li>
+          </ul>
+        </div>
+        <div class="help-block">
+          <h4>AI 助手</h4>
+          <ul>
+            <li>点顶栏「助手」、按 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> 或连按两下 <kbd>Ctrl</kbd> 呼出，从右侧滑出，不挤正文；<kbd>Esc</kbd> 收起。</li>
+            <li>平时直接问问题；在正文里<b>选中一段字</b>再唤出，可一键润色 / 改写 / 扩写 / 精简 / 续写 / 解释，结果能「插入正文」或「替换选中」。</li>
+            <li>输入框上方可开关「当前文章」上下文与「思考」模式；右上角下拉随时换模型。</li>
+            <li>用的是智谱 GLM 或 MiniMax（设置里切换服务商），Key 只存在本机 <span class="mono">.studio.json</span>，由本地服务代发，不进仓库。用助手时会把选中文字 / 当前文章发给所选服务商。</li>
           </ul>
         </div>
         <div class="help-block">
@@ -542,6 +556,72 @@
     </div>
   </div>
 </div>
+
+<!-- ═════════ AI 助手（Ctrl+Shift+A / 连按两下 Ctrl） ═════════ -->
+<aside class="ai" id="aiPanel" aria-hidden="true" aria-label="AI 助手">
+  <header class="ai-head">
+    <div class="ai-brand"><i class="ai-spark">✦</i>AI 助手</div>
+    <div class="ai-ops">
+      <select class="ai-model mono" id="aiModel" title="切换模型" aria-label="切换模型"></select>
+      <button class="icon-btn ghost" id="aiNew" title="新对话（清空当前聊天）">新对话</button>
+      <button class="icon-btn ghost" id="aiGear" title="设置 API Key / 模型">设置</button>
+      <button class="icon-btn ghost" id="aiClose" title="收起（Esc）">✕</button>
+    </div>
+  </header>
+
+  <!-- 对话 -->
+  <div class="ai-chat" id="aiChat">
+    <div class="ai-msgs" id="aiMsgs"></div>
+    <div class="ai-ctx" id="aiCtx"></div>
+    <div class="ai-quick" id="aiQuick"></div>
+    <div class="ai-compose">
+      <textarea id="aiInput" rows="1" placeholder="问点什么，或让我帮你写…（Enter 发送，Shift+Enter 换行）" spellcheck="false"></textarea>
+      <button class="btn btn-accent" id="aiSend" type="button" title="发送 (Enter)">发送</button>
+    </div>
+  </div>
+
+  <!-- 设置 -->
+  <div class="ai-setup" id="aiSetup" hidden>
+    <div class="ai-setup-in">
+      <h3>接入 AI 服务</h3>
+      <p class="hint">支持智谱 GLM 和 MiniMax。Key 只写在本机 <span class="mono">tools/studio/.studio.json</span>，由本地服务代发请求：不进 git、不回传浏览器、不随文章发布。</p>
+
+      <div class="field">
+        <label>服务商</label>
+        <select id="aiProvider" class="mono"></select>
+        <p class="hint" id="aiProviderHint">两家各自的 Key 和模型分开保存，切换不会互相覆盖。</p>
+      </div>
+
+      <div class="field">
+        <label>API Key</label>
+        <div class="field-row">
+          <input id="aiKey" type="password" class="mono" placeholder="粘贴 API Key" autocomplete="off" spellcheck="false" />
+          <button class="btn btn-sm" id="aiKeyEye" type="button" title="显示 / 隐藏">显示</button>
+        </div>
+        <p class="hint" id="aiKeyHint">在服务商控制台创建 API Key 后粘贴到这里。</p>
+      </div>
+
+      <div class="field">
+        <label>模型（可改）</label>
+        <input id="aiCfgModel" class="mono" list="aiModelList" placeholder="glm-4-flash" autocomplete="off" spellcheck="false" />
+        <datalist id="aiModelList"></datalist>
+        <p class="hint" id="aiModelHint">可下拉选，也可直接填任意模型 ID。对话时右上角也能随时切。</p>
+      </div>
+
+      <div class="field">
+        <label>API 地址（一般不改）</label>
+        <input id="aiCfgBase" class="mono" placeholder="https://open.bigmodel.cn/api/paas/v4" autocomplete="off" spellcheck="false" />
+      </div>
+
+      <div class="btn-grid">
+        <button class="btn btn-sm btn-accent" id="aiSaveCfg" type="button">保存</button>
+        <button class="btn btn-sm" id="aiTestCfg" type="button">测试连接</button>
+      </div>
+      <p class="hint ai-cfg-status" id="aiCfgStatus">—</p>
+      <button class="btn btn-sm block" id="aiBackChat" type="button" hidden>← 返回对话</button>
+    </div>
+  </div>
+</aside>
 
 <div class="toast" id="toast" hidden></div>
 

@@ -7,9 +7,10 @@
  *   node tools/studio/server.mjs
  *   或双击同目录下的 start.cmd
  *
- * 分两大块：
+ * 分三大块：
  *   /api/posts…   文章读写（写的就是 src/content/posts/*.md）
  *   /api/habit…   写作习惯（每日目标 / 打卡 / 草稿箱 / 定时提醒）
+ *   /api/ai…      AI 助手（智谱 GLM / MiniMax 代理，Key 只留在本机 .studio.json）
  * ---------------------------------------------------------------
  */
 import http from 'node:http';
@@ -533,6 +534,175 @@ async function fetchBeePhotos(cfg, page, q, order) {
     total: d.total != null ? Number(d.total) : d.data.length,
     perPage: Number(d.per_page) || 40,
   };
+}
+
+/* ══════════════════════════ AI 助手：智谱 GLM / MiniMax（本地服务代发，Key 不出本机） ══════════════════════════ */
+
+const AI_PROVIDERS = {
+  zhipu: {
+    id: 'zhipu',
+    name: '智谱 GLM',
+    base: 'https://open.bigmodel.cn/api/paas/v4',
+    defaultModel: 'glm-4-flash',
+    /** 面板下拉里列出的常用模型；设置里也可以手填任意模型 ID */
+    models: [
+      { id: 'glm-4-flash', name: 'GLM-4-Flash', note: '免费 · 快' },
+      { id: 'glm-4.7-flash', name: 'GLM-4.7-Flash', note: '免费' },
+      { id: 'glm-z1-flash', name: 'GLM-Z1-Flash', note: '免费 · 推理' },
+      { id: 'glm-4.6', name: 'GLM-4.6', note: '自动思考' },
+      { id: 'glm-4.7', name: 'GLM-4.7', note: '强制思考' },
+      { id: 'glm-5', name: 'GLM-5', note: '旗舰' },
+      { id: 'glm-5.2', name: 'GLM-5.2', note: '旗舰 · 可关思考' },
+      { id: 'glm-5.3', name: 'GLM-5.3', note: '旗舰 · 强制' },
+      { id: 'glm-5.4', name: 'GLM-5.4', note: '最新旗舰 · 强制' },
+    ],
+  },
+  minimax: {
+    id: 'minimax',
+    name: 'MiniMax',
+    // OpenAI 兼容接口：国内站 api.minimax.cn/v1，国际站 api.minimax.io/v1（设置里可改）
+    base: 'https://api.minimax.cn/v1',
+    defaultModel: 'MiniMax-M3.1-Flash',
+    models: [
+      { id: 'MiniMax-M4', name: 'MiniMax-M4', note: '旗舰 · 强制思考', think: 'always' },
+      { id: 'MiniMax-M4-Highspeed', name: 'MiniMax-M4-Highspeed', note: '高速旗舰 · 强制思考', think: 'always' },
+      { id: 'MiniMax-M3.1-Flash', name: 'MiniMax-M3.1-Flash', note: '轻量 · 强制思考', think: 'always' },
+      { id: 'MiniMax-M3', name: 'MiniMax-M3', note: '可关思考', think: 'optional' },
+      { id: 'DeepSeek-Flash', name: 'DeepSeek-Flash', note: '可关思考', think: 'optional' },
+    ],
+  },
+};
+const AI_PROVIDER_IDS = Object.keys(AI_PROVIDERS);
+
+/**
+ * 模型的思考模式能力（按服务商 + 模型名判断）：
+ *   optional 可开可关（GLM-4.5/4.6、GLM-5 系列；MiniMax-M3、DeepSeek-Flash）
+ *   always   强制思考，传 disabled 会报错（GLM-4.7、GLM-Z1、GLM-5.3+；MiniMax-M4 / M3.1-Flash 等）
+ *   none     不支持 thinking 参数（GLM-4-Flash 等老模型）
+ */
+function aiThinkingSupport(provider, model) {
+  const p = AI_PROVIDERS[provider] || AI_PROVIDERS.zhipu;
+  const m = String(model || '').toLowerCase().trim();
+  if (!m) return 'none';
+  const hit = p.models.find(x => x.id.toLowerCase() === m);
+  if (hit && hit.think) return hit.think;
+  if (p.id === 'zhipu') {
+    if (/^glm-(z1|4\.7|4\.5v|4\.7v)/.test(m)) return 'always';
+    if (/^glm-5\.[34]/.test(m)) return 'always';
+    if (/^glm-4\.[56]/.test(m) || /^glm-5(\.|$|-)/.test(m)) return 'optional';
+    return 'none';
+  }
+  // MiniMax：手填的模型名按系列推断
+  if (/^minimax-m4/.test(m) || /^minimax-m3\.1-flash/.test(m)) return 'always';
+  if (/^minimax-m3(\.|$|-)/.test(m) || /^deepseek-flash/.test(m)) return 'optional';
+  return 'none';
+}
+
+function readProviderConfig(c, provider) {
+  const p = AI_PROVIDERS[provider] || AI_PROVIDERS.zhipu;
+  const raw = c[provider] && typeof c[provider] === 'object' ? c[provider] : {};
+  return {
+    base: String(raw.base || p.base).trim().replace(/\/+$/, '') || p.base,
+    key: String(raw.key || ''),
+    model: String(raw.model || p.defaultModel).trim() || p.defaultModel,
+  };
+}
+
+function readAiConfig() {
+  const c = readConfig();
+  const provider = AI_PROVIDERS[c.aiProvider] ? c.aiProvider : 'zhipu';
+  return { provider, ...readProviderConfig(c, provider) };
+}
+
+/** 写配置：字段缺省沿用原值；切换服务商不影响另一家已存好的 Key / 模型 */
+function writeAiConfig(patch = {}) {
+  const c = readConfig();
+  const provider = AI_PROVIDERS[patch.provider] ? patch.provider : (AI_PROVIDERS[c.aiProvider] ? c.aiProvider : 'zhipu');
+  const p = AI_PROVIDERS[provider];
+  const next = { ...readProviderConfig(c, provider) };
+  if (patch.base !== undefined) next.base = String(patch.base || '').trim();
+  if (patch.model !== undefined) next.model = String(patch.model || '').trim();
+  if (patch.key !== undefined && String(patch.key || '').trim()) next.key = String(patch.key).trim();
+  if (patch.clearKey) next.key = '';
+  next.base = next.base.replace(/\/+$/, '') || p.base;
+  next.model = next.model || p.defaultModel;
+  c.aiProvider = provider;
+  c[provider] = next;
+  writeConfig(c);
+  return { provider, ...next };
+}
+
+/** 给前端的配置：永远不回传 Key 明文 */
+function aiPublicConfig() {
+  const c = readAiConfig();
+  const p = AI_PROVIDERS[c.provider];
+  return {
+    provider: c.provider,
+    providerName: p.name,
+    base: c.base,
+    model: c.model,
+    hasKey: !!c.key,
+    keyMasked: maskToken(c.key),
+    models: p.models.map(m => ({ ...m, think: aiThinkingSupport(c.provider, m.id) })),
+    defaultModel: p.defaultModel,
+    providers: AI_PROVIDER_IDS.map(id => ({
+      id,
+      name: AI_PROVIDERS[id].name,
+      base: AI_PROVIDERS[id].base,
+      defaultModel: AI_PROVIDERS[id].defaultModel,
+    })),
+  };
+}
+
+/** 从返回体里抽出业务错误（MiniMax 旧版协议会 HTTP 200 + base_resp.status_code） */
+function aiBodyError(json) {
+  if (!json) return null;
+  if (json.error && (json.error.code || json.error.message)) return json.error;
+  const br = json.base_resp;
+  if (br && Number(br.status_code) !== 0) return { code: String(br.status_code), message: br.status_msg || '' };
+  return null;
+}
+
+/** 把接口报错翻译成人话 */
+function aiErrorText(status, json, raw, model, provider) {
+  const pname = (AI_PROVIDERS[provider] || AI_PROVIDERS.zhipu).name;
+  const err = (json && json.error) || {};
+  const code = String(err.code || (json && json.code) || '');
+  const msg = String(err.message || (json && json.message) || raw || '').trim().slice(0, 300);
+  if (status === 401 || ['1001', '2049', '1004'].includes(code) || /令牌|token|api.?key|鉴权|auth|unauthor/i.test(msg)) {
+    return `API Key 无效或已过期，请在「设置」里换一个（${msg || 'HTTP ' + status}）`;
+  }
+  if (['1113', '1008'].includes(code) || /余额|资源包|欠费|insufficient|quota|balance/i.test(msg)) return `账户余额不足或无可用资源包：${msg}`;
+  if (status === 429 || /限流|频率|rate.?limit|too many/i.test(msg)) return `请求太频繁或被限流，稍等几秒再试（${msg || '429'}）`;
+  if (status === 404 || /模型不存在|模型.*不可用|model.*(not|exist|found|availab)/i.test(msg)) {
+    return `模型「${model}」不可用：${msg || 'HTTP ' + status}`;
+  }
+  if ((status === 400 || code === '2013') && /thinking|reasoning/i.test(msg)) return `当前模型「${model}」不支持这个思考模式设置：${msg}`;
+  return `${pname} 接口返回 ${status}${msg ? '：' + msg : ''}`;
+}
+
+/** 统一拼请求体：思考参数只在模型支持时带上 */
+function aiRequestBody(provider, model, messages, thinking, extra = {}) {
+  const body = { model, messages, ...extra };
+  const cap = aiThinkingSupport(provider, model);
+  if (cap === 'optional') body.thinking = { type: thinking ? 'enabled' : 'disabled' };
+  else if (cap === 'always' && thinking) body.thinking = { type: 'enabled' };
+  // MiniMax 流式要显式要 usage 才会在最后一块返回 token 统计
+  if (provider === 'minimax' && extra.stream) body.stream_options = { include_usage: true };
+  return body;
+}
+
+function aiNormalizeMessages(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const m of list) {
+    if (!m || typeof m.content !== 'string') continue;
+    if (!['system', 'user', 'assistant'].includes(m.role)) continue;
+    const content = m.content.slice(0, 30000);
+    if (!content.trim()) continue;
+    out.push({ role: m.role, content });
+  }
+  return out.slice(-24);
 }
 
 /* ══════════════════════════ 写作习惯数据 ══════════════════════════ */
@@ -1316,6 +1486,145 @@ async function handleApi(req, res, url) {
       } catch (e) {
         return sendJson(res, 200, { ok: false, message: e.message || '上传失败' });
       }
+    }
+  }
+
+  /* ---- AI 助手（智谱 GLM / MiniMax，本地服务代发，Key 不出本机） ---- */
+  if (seg === 'ai') {
+    const action = parts[2] || '';
+
+    if (action === 'config' && method === 'GET') {
+      return sendJson(res, 200, aiPublicConfig());
+    }
+
+    if (action === 'config' && method === 'POST') {
+      const body = await readJson(req);
+      const patch = {};
+      if (body.provider !== undefined) patch.provider = String(body.provider || '').trim();
+      if (body.base !== undefined) patch.base = String(body.base || '').trim();
+      if (body.model !== undefined) patch.model = String(body.model || '').trim();
+      // Key 留空 = 保留原值，避免点一次「保存」把凭据清掉
+      if (body.key !== undefined && String(body.key || '').trim()) patch.key = String(body.key).trim();
+      if (body.clearKey) patch.clearKey = true;
+      writeAiConfig(patch);
+      return sendJson(res, 200, { ok: true, ...aiPublicConfig() });
+    }
+
+    if (action === 'test' && method === 'POST') {
+      const body = await readJson(req);
+      const cfg = readAiConfig();
+      const provider = AI_PROVIDERS[body.provider] ? body.provider : cfg.provider;
+      const saved = readProviderConfig(readConfig(), provider);
+      const pname = AI_PROVIDERS[provider].name;
+      const key = String(body.key || '').trim() || saved.key;
+      const model = String(body.model || '').trim() || saved.model;
+      const base = (String(body.base || '').trim() || saved.base).replace(/\/+$/, '');
+      if (!key) return sendJson(res, 200, { ok: false, message: `还没填 ${pname} 的 API Key` });
+      const t0 = Date.now();
+      try {
+        const payload = aiRequestBody(provider, model, [{ role: 'user', content: '请只回复两个字：正常' }], false, {
+          stream: false,
+          max_tokens: 32,
+        });
+        const r = await beeFetch(base + '/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+          body: JSON.stringify(payload),
+        }, 45000);
+        const text = await r.text();
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* 非 JSON 响应 */ }
+        const bizErr = aiBodyError(json);
+        if (!r.ok || bizErr) {
+          return sendJson(res, 200, { ok: false, message: aiErrorText(r.ok ? 400 : r.status, json, text.slice(0, 200), model, provider) });
+        }
+        const reply = json && json.choices && json.choices[0] && json.choices[0].message
+          ? String(json.choices[0].message.content || '').trim() : '';
+        return sendJson(res, 200, {
+          ok: true,
+          message: `连接正常 · ${pname} · ${model} · ${Date.now() - t0}ms${reply ? ' · 回复「' + reply.slice(0, 12) + '」' : ''}`,
+        });
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, message: `连不上 ${pname} 接口：` + (e && e.message ? e.message : '网络错误') });
+      }
+    }
+
+    if (action === 'chat' && method === 'POST') {
+      const body = await readJson(req);
+      const cfg = readAiConfig();
+      const pname = AI_PROVIDERS[cfg.provider].name;
+      if (!cfg.key) return fail(res, 400, `还没配置 ${pname} 的 API Key：点助手面板右上角「设置」填一下`);
+      const messages = aiNormalizeMessages(body.messages);
+      if (!messages.length) return fail(res, 400, '消息为空');
+      const model = String(body.model || '').trim() || cfg.model;
+      const thinking = body.thinking === true;
+      const payload = aiRequestBody(cfg.provider, model, messages, thinking, { stream: true });
+
+      const ac = new AbortController();
+      res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+      let upstream;
+      try {
+        upstream = await fetch(cfg.base + '/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key, Accept: 'text/event-stream' },
+          body: JSON.stringify(payload),
+          signal: ac.signal,
+        });
+      } catch (e) {
+        if (ac.signal.aborted) return;
+        return fail(res, 502, `连不上 ${pname} 接口：` + (e && e.message ? e.message : '网络错误'));
+      }
+      if (!upstream.ok || !upstream.body) {
+        const text = await upstream.text().catch(() => '');
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* 非 JSON 响应 */ }
+        return fail(res, 502, aiErrorText(upstream.status, json, text.slice(0, 300), model, cfg.provider));
+      }
+
+      // 把上游 SSE 拆成 NDJSON：{r:思考增量} {t:正文增量} {e:错误} {done,usage}
+      res.writeHead(200, {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
+        Connection: 'keep-alive',
+      });
+      const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+      const dec = new TextDecoder();
+      let buf = '', usage = null, got = false, bizSent = false;
+      try {
+        const reader = upstream.body.getReader();
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line || line.startsWith(':') || !line.startsWith('data:')) continue;
+            const data = line.slice(5).trim();
+            if (!data || data === '[DONE]') continue;
+            let j = null;
+            try { j = JSON.parse(data); } catch { continue; }
+            const bizErr = aiBodyError(j);
+            if (bizErr && !(j.choices && j.choices.length)) {
+              if (!bizSent) { bizSent = true; send({ e: aiErrorText(400, { error: bizErr }, '', model, cfg.provider) }); }
+              continue;
+            }
+            if (j.usage) usage = j.usage;
+            const ch = j.choices && j.choices[0];
+            const d = (ch && ch.delta) || {};
+            if (typeof d.reasoning_content === 'string' && d.reasoning_content) { got = true; send({ r: d.reasoning_content }); }
+            if (typeof d.content === 'string' && d.content) { got = true; send({ t: d.content }); }
+          }
+        }
+        if (!got && !bizSent) send({ e: '模型没有返回内容（可能被限流或触发内容审核），可以换个模型或重试' });
+      } catch (e) {
+        if (!ac.signal.aborted) send({ e: '读取回复中断：' + (e && e.message ? e.message : '连接断开') });
+      }
+      send({ done: true, usage });
+      res.end();
+      return;
     }
   }
 

@@ -706,6 +706,10 @@ input:focus, textarea:focus, select:focus {
 .article-body h2 { margin-top: 1.8em; }
 .article-body h3 { margin-top: 1.5em; }
 .article-body img { max-width: 100%; height: auto; border: 1px solid var(--border); cursor: zoom-in; }
+/* 自定义 Markdown 嵌入块（网易云音乐 / 哔哩哔哩等） */
+.embed { margin: 1.5em 0; border: 1px solid var(--border); background: var(--paper); }
+.embed iframe { display: block; width: 100%; border: 0; }
+.embed-bilibili iframe { aspect-ratio: 16 / 9; }
 .article-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 190px;

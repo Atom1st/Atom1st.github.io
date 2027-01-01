@@ -234,6 +234,31 @@ const related = ordered
           return new TextDecoder().decode(decrypted);
         }
 
+        // 与 src/lib/embed-syntax.mjs 保持一致的自定义嵌入语法
+        function renderEmbeds(root) {
+          const types = { song: [2, 66], playlist: [1, 430], album: [3, 330] };
+          root.querySelectorAll('p').forEach(function (p) {
+            const m = p.textContent.trim().match(/^::([a-z][a-z0-9_-]*)\{([^}\n]*)\}$/);
+            if (!m) return;
+            const attrs = {};
+            for (const a of m[2].matchAll(/([a-zA-Z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))/g)) {
+              attrs[a[1].toLowerCase()] = a[2] ?? a[3] ?? a[4];
+            }
+            let html = '';
+            if (m[1] === 'netease' && /^\d+$/.test(attrs.id || '')) {
+              const t = types[attrs.type] || types.song;
+              const h = /^\d{2,4}$/.test(attrs.height || '') ? Number(attrs.height) : t[1];
+              const src = `https://music.163.com/outchain/player?type=${t[0]}&id=${attrs.id}&auto=0&height=${h}`;
+              html = `<div class="embed embed-netease"><iframe src="${src}" title="网易云音乐" width="100%" height="${h}" frameborder="0" allowfullscreen="true" loading="lazy"></iframe></div>`;
+            } else if (m[1] === 'bilibili' && (/^BV[0-9A-Za-z]+$/.test(attrs.bvid || '') || /^\d+$/.test(attrs.aid || ''))) {
+              const q = new URLSearchParams({ autoplay: '0', page: /^\d+$/.test(attrs.page || '') ? attrs.page : '1' });
+              if (attrs.bvid) q.set('bvid', attrs.bvid); else q.set('aid', attrs.aid);
+              html = `<div class="embed embed-bilibili"><iframe src="https://player.bilibili.com/player.html?${q.toString()}" title="哔哩哔哩视频" width="100%" frameborder="0" allowfullscreen="true" loading="lazy"></iframe></div>`;
+            }
+            if (html) p.outerHTML = html;
+          });
+        }
+
         async function loadAndDecrypt(password) {
           try {
             // 如果有密码，先验证
@@ -259,6 +284,7 @@ const related = ordered
             // 渲染 markdown
             const html = marked.parse(plaintext);
             contentEl.innerHTML = html;
+            renderEmbeds(contentEl);
 
             // 渲染 LaTeX 公式（支持 \(..\) \[..] $..$ $$..$$）
             if (window.renderMathInElement) {
