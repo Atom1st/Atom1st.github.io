@@ -3,9 +3,9 @@
 	"FileReferences": {
 		"Moc": "oc.moc3",
 		"Textures": [
-			"oc.1024/texture_00.png",
-			"oc.1024/texture_01.png",
-			"oc.1024/texture_02.png"
+			"oc.2048/texture_00.png",
+			"oc.2048/texture_01.png",
+			"oc.2048/texture_02.png"
 		],
 		"Expressions": [
 			{
