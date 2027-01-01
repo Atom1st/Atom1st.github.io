@@ -1,5 +1,29 @@
 [
   {
+    "id": "2027-01-01-guiyu-ai",
+    "title": "给博客加了个会说话的归屿",
+    "date": "2027-01-01",
+    "category": "记录",
+    "description": "AI生成",
+    "type": "article",
+    "origin": "original",
+    "access": "public",
+    "passwordHash": "",
+    "hot": false
+  },
+  {
+    "id": "good_music_2026",
+    "title": "好歌推荐",
+    "date": "2027-01-01",
+    "category": "记录",
+    "description": "",
+    "type": "article",
+    "origin": "original",
+    "access": "public",
+    "passwordHash": "",
+    "hot": false
+  },
+  {
     "id": "noip2026",
     "title": "NOIP2026游记",
     "date": "2026-11-27",

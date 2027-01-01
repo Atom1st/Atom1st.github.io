@@ -150,13 +150,17 @@ function main() {
 function updateGitignore(protectedIds: string[]) {
   let content = existsSync(GITIGNORE) ? readFileSync(GITIGNORE, 'utf-8') : '';
 
-  // 移除旧的受保护文章忽略规则（兼容 CRLF 换行，否则每跑一次都会重复追加）
-  content = content.replace(/# 受保护文章源文件[^\r\n]*\r?\n(?:.*\r?\n)*/g, '').trimEnd();
-
-  // 添加新的忽略规则
+  // 只替换受保护文章忽略规则块本身（兼容 CRLF），原位更新、不吞掉后面追加的其他规则
+  // （尤其不能删掉 API 密钥文件的忽略规则，否则一键发布 git add -A 会泄露明文 Key）
+  const blockRe = /# 受保护文章源文件[^\r\n]*\r?\n(?:src\/content\/posts\/[^\r\n]+\r?\n)*/g;
   if (protectedIds.length > 0) {
     const patterns = protectedIds.map(id => `src/content/posts/${id}.md`).join('\n');
-    content = content.trimEnd() + `\n\n# 受保护文章源文件（构建时加密，不提交明文）\n${patterns}\n`;
+    const block = `# 受保护文章源文件（构建时加密，不提交明文）\n${patterns}\n`;
+    content = blockRe.test(content)
+      ? content.replace(blockRe, block)
+      : content.trimEnd() + `\n\n${block}`;
+  } else {
+    content = content.replace(blockRe, '').trimEnd() + '\n';
   }
 
   writeFileSync(GITIGNORE, content, 'utf-8');
