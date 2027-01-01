@@ -24,6 +24,18 @@
     "hot": false
   },
   {
+    "id": "music_20270101",
+    "title": "元旦乐评",
+    "date": "2027-01-01",
+    "category": "生活",
+    "description": "",
+    "type": "article",
+    "origin": "original",
+    "access": "public",
+    "passwordHash": "",
+    "hot": false
+  },
+  {
     "id": "noip2026",
     "title": "NOIP2026游记",
     "date": "2026-11-27",
