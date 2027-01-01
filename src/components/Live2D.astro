@@ -613,16 +613,37 @@
   }
   function applyDirective(text) {
     var act = '', emo = '';
-    var clean = text.replace(/\[\[动作:([A-Za-z]+)(?:\|表情:([^\]]+))?\]\]/g, function (_, a, e) {
-      act = a || act; emo = e || emo; return '';
-    }).replace(/\[\[表情:([^\]]+)\]\]/g, function (_, e) { emo = e || emo; return ''; });
+    var clean = text.replace(/\[\[([^\]]*)\]\]/g, function (_, body) {
+      var parts = body.split('|');
+      for (var i = 0; i < parts.length; i++) {
+        var p = parts[i].trim().replace(/^(动作|表情)\s*[:：]\s*/, '').trim();
+        if (!p) continue;
+        if (EXPRESSIONS.indexOf(p) >= 0) { emo = p; continue; }
+        // 兼容模型省掉「动作:」「表情:」前缀，或把动作名写长（如 waveform → Wave）
+        var up = p.toUpperCase();
+        for (var g = 0; g < currentGroups.length; g++) {
+          if (up === currentGroups[g].toUpperCase() || up.indexOf(currentGroups[g].toUpperCase()) >= 0) {
+            act = currentGroups[g]; break;
+          }
+        }
+        if (act) continue;
+        for (var e = 0; e < EXPRESSIONS.length; e++) {
+          if (p.indexOf(EXPRESSIONS[e]) >= 0) { emo = EXPRESSIONS[e]; break; }
+        }
+      }
+      return '';
+    });
+    // 兜底清掉未闭合的 [[... 和模型偶尔带出的动作标签词
+    clean = clean.replace(/\[\[[^\]]*$/, '')
+      .replace(/(?:^|[\s，。！？])(?:waveform|motion|action)\s*(?=\[\[)/gi, '')
+      .replace(/\s+/g, ' ').trim();
     if (act && model && model.motion && currentGroups.indexOf(act) >= 0) {
       try { model.motion(act, 0, 3); } catch (e) {}
     }
     if (emo && model && model.expression && EXPRESSIONS.indexOf(emo) >= 0) {
       try { model.expression(emo); } catch (e) {}
     }
-    return clean.trim();
+    return clean;
   }
   function sendChat(msg) {
     if (busy || !msg || !chatOn) return;
