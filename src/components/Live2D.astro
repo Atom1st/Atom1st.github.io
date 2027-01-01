@@ -399,11 +399,8 @@
   var disposed = false;            // 已销毁（用户关闭），阻断后续升级回调
 
   /* ══════════════ 归屿 AI 对话（流式 / TTS / 播报 / 动作表情） ══════════════ */
-  // 本地开发直连 tools/guiyu-ai/local.mjs；线上走 Cloudflare Pages Functions（*.pages.dev 境内可直连）
-  var AI_ENDPOINT = window.GUIYU_AI_ENDPOINT ||
-    (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)
-      ? 'http://127.0.0.1:8787/api/chat'
-      : 'https://guiyu-ai-api.pages.dev/api/chat');
+  // 统一走 Cloudflare Pages Functions（境内可直连，无需本机调试代理）；可用 window.GUIYU_AI_ENDPOINT 覆盖
+  var AI_ENDPOINT = window.GUIYU_AI_ENDPOINT || 'https://guiyu-ai-api.pages.dev/api/chat';
   var MAX_CHARS = 180;
   var EXPRESSIONS = ['微笑', '惊讶', '害羞', '生气', '困倦', '悲伤', '阴沉'];
 
