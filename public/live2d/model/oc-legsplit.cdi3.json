@@ -392,41 +392,6 @@
 			"Name": "右臂 摆动"
 		},
 		{
-			"Id": "modifier:m38:73696d756c6174696f6e3a506172616d53696d707265736574",
-			"GroupId": "ParamGroupPhysics",
-			"Name": "上衣（预设） 1"
-		},
-		{
-			"Id": "modifier:m38:73696d756c6174696f6e3a506172616d53696d7072657365-2",
-			"GroupId": "ParamGroupPhysics",
-			"Name": "上衣（预设） 2"
-		},
-		{
-			"Id": "modifier:m38:73696d756c6174696f6e3a506172616d53696d7072657365-3",
-			"GroupId": "ParamGroupPhysics",
-			"Name": "上衣（预设） 3"
-		},
-		{
-			"Id": "modifier:m38:73696d756c6174696f6e3a506172616d53696d7072657365-4",
-			"GroupId": "ParamGroupPhysics",
-			"Name": "上衣（预设） Y"
-		},
-		{
-			"Id": "modifier:m39:73696d756c6174696f6e3a506172616d53696d707265736574",
-			"GroupId": "ParamGroupPhysics",
-			"Name": "裤子（预设） 1"
-		},
-		{
-			"Id": "modifier:m39:73696d756c6174696f6e3a506172616d53696d7072657365-2",
-			"GroupId": "ParamGroupPhysics",
-			"Name": "裤子（预设） 2"
-		},
-		{
-			"Id": "modifier:m39:73696d756c6174696f6e3a506172616d53696d7072657365-3",
-			"GroupId": "ParamGroupPhysics",
-			"Name": "裤子（预设） Y"
-		},
-		{
 			"Id": "ParamSkelUpperBody",
 			"GroupId": "ParamGroupSkeleton",
 			"Name": "上身"

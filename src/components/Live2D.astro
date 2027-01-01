@@ -12,7 +12,43 @@
     <!-- 静态立绘占位：模型（27MB，解析约 10s）加载完成前先显示，加载完淡出 -->
     <img class="kw-ph" data-kw-ph alt="" aria-hidden="true" decoding="async" />
   </div>
+  <!-- 归屿说话气泡（漫画式：圆角 + 尖角指向角色，文字在气泡内滚动） -->
+  <div class="kw-bubble" data-kw-ticker hidden title="点击查看完整对话" role="status" aria-live="polite">
+    <div class="kw-bubble-meta"><span>归屿</span><span class="kw-bubble-waves" data-kw-waves hidden aria-hidden="true"><i></i><i></i><i></i></span></div>
+    <div class="kw-bubble-text" data-kw-bubble-text><span data-kw-ticker-text></span></div>
+  </div>
+  <!-- 归屿 AI 对话条：勾选「对话」后开启，输入限 180 字，读当前页 DOM 做导读 -->
+  <div class="kw-ai" data-kw-ai>
+    <div class="kw-quick" data-kw-quick hidden>
+      <button type="button" data-kw-quick-btn="这篇在讲什么？">这篇讲什么</button>
+      <button type="button" data-kw-quick-btn="你是谁？">你是谁</button>
+      <button type="button" data-kw-quick-btn="随便聊点什么">随便聊聊</button>
+    </div>
+    <!-- 我的提问气泡：尖角朝下指向输入栏，与归屿的回复形成一来一回 -->
+    <div class="kw-ask" data-kw-ask hidden aria-hidden="true"><b>对岸人</b><span data-kw-ask-text></span></div>
+    <div class="kw-ai-row" data-kw-ai-row hidden>
+      <input type="text" data-kw-input maxlength="180" placeholder="问归屿点什么…" autocomplete="off" aria-label="和归屿对话">
+      <span class="kw-ai-count" data-kw-count>0/180</span>
+      <button type="button" data-kw-send aria-label="发送"><i class="fas fa-arrow-up" aria-hidden="true"></i></button>
+    </div>
+    <div class="kw-ai-bar">
+      <label class="kw-ai-check"><input type="checkbox" data-kw-chat-toggle><span>对话</span></label>
+      <button class="kw-ai-voice" type="button" data-kw-voice title="开关语音播报" aria-label="开关语音播报"><i class="fas fa-volume-high" aria-hidden="true"></i></button>
+      <button class="kw-ai-detail" type="button" data-kw-detail-btn title="查看对话详情" aria-label="查看对话详情"><i class="fas fa-comment-dots" aria-hidden="true"></i></button>
+    </div>
+  </div>
   <button class="kw-close" type="button" data-kw-close aria-label="关闭看板娘" title="关闭看板娘"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+</div>
+<div class="kw-detail" data-kw-detail hidden role="dialog" aria-label="归屿对话详情">
+  <header class="kw-detail-head">
+    <b>归屿 · 对话详情</b>
+    <div>
+      <select data-kw-voice-select title="选择播报音色" aria-label="选择播报音色"></select>
+      <button type="button" data-kw-detail-copy title="复制全文">复制</button>
+      <button type="button" data-kw-detail-close title="关闭">×</button>
+    </div>
+  </header>
+  <div class="kw-detail-body" data-kw-detail-body></div>
 </div>
 
 <style>
@@ -80,6 +116,236 @@
   }
   .kw:hover .kw-close { opacity: .5; }
   .kw-close:hover { opacity: 1 !important; color: var(--text); }
+  /* —— AI 对话：漫画气泡 + 简洁输入条（硬边 1px、无阴影，与站点视觉一致） —— */
+  .kw-ai {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    pointer-events: none;
+  }
+  .kw-ai > * { pointer-events: auto; }
+  .kw-ai-bar, .kw-ai-row {
+    width: 224px;
+    display: flex;
+    align-items: stretch;
+    background: var(--paper);
+    border: 1px solid var(--border);
+  }
+  .kw-ai-row:not([hidden]) + .kw-ai-bar { border-top: 0; }
+  .kw-ai-check {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .kw-ai-check input { margin: 0; width: 13px; height: 13px; accent-color: var(--steel); cursor: pointer; }
+  .kw-ai-voice, .kw-ai-detail {
+    width: 26px;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .kw-ai-voice.off, .kw-ai-voice[hidden] { opacity: .35; }
+  .kw-ai-voice:hover, .kw-ai-detail:hover { color: var(--text); }
+  .kw-ai-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+  .kw-ai-row input::placeholder { color: var(--muted); }
+  .kw-ai-count { align-self: center; font-size: 10px; color: var(--muted); padding: 0 3px; font-variant-numeric: tabular-nums; }
+  .kw-ai-row button {
+    width: 30px;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--border);
+    background: var(--steel);
+    color: #fff;
+    font-size: 11px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .kw-ai-row button:disabled { opacity: .45; cursor: default; }
+  /* 快捷提问：降低开口门槛 */
+  .kw-quick { display: flex; flex-wrap: wrap; gap: 4px; width: 224px; }
+  .kw-quick[hidden] { display: none; }
+  .kw-quick button {
+    padding: 3px 7px;
+    border: 1px solid var(--border);
+    background: var(--paper);
+    color: var(--muted);
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .kw-quick button:hover { color: var(--text); border-color: var(--steel); }
+  /* 我的提问气泡：引用式，尖角朝下指向输入栏 */
+  .kw-ask {
+    position: relative;
+    max-width: 224px;
+    padding: 6px 10px;
+    background: var(--paper);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 11px;
+    line-height: 1.5;
+    word-break: break-word;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity .2s ease, transform .2s ease;
+  }
+  .kw-ask[hidden] { display: none; }
+  .kw-ask.show { opacity: 1; transform: translateY(0); }
+  .kw-ask b { color: var(--steel); font-size: 10px; margin-right: 6px; font-weight: 700; }
+  .kw-ask::before, .kw-ask::after {
+    content: "";
+    position: absolute;
+    right: 18px;
+    bottom: -7px;
+    width: 0; height: 0;
+    border-left: 7px solid transparent;
+    border-right: 7px solid transparent;
+    border-top: 7px solid var(--border);
+  }
+  .kw-ask::after { bottom: -6px; border-top-color: var(--paper); }
+  /* 归屿说话气泡：圆角 + 尖角指向角色脸，文字在气泡里换行并滚动 */
+  .kw-bubble {
+    position: absolute;
+    left: 0;
+    bottom: 47%;
+    width: 216px;
+    z-index: 6;
+    padding: 9px 12px 10px;
+    background: var(--paper);
+    border: 1px solid var(--border);
+    border-radius: 16px 16px 16px 4px;
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.6;
+    cursor: pointer;
+    box-sizing: border-box;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity .22s ease, transform .22s ease;
+  }
+  .kw-bubble[hidden] { display: none; }
+  .kw-bubble.show { opacity: 1; transform: translateY(0); }
+  .kw-bubble::before, .kw-bubble::after {
+    content: "";
+    position: absolute;
+    right: -9px;
+    bottom: 12px;
+    width: 0; height: 0;
+    border-top: 7px solid transparent;
+    border-bottom: 7px solid transparent;
+    border-left: 8px solid var(--border);
+  }
+  .kw-bubble::after { right: -7px; border-left-color: var(--paper); }
+  .kw-bubble-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 3px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    color: var(--steel);
+  }
+  .kw-bubble-waves { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
+  .kw-bubble-waves[hidden] { display: none; }
+  .kw-bubble-waves i {
+    display: block;
+    width: 2px;
+    height: 4px;
+    background: var(--steel);
+    animation: kw-wave .7s ease-in-out infinite;
+  }
+  .kw-bubble-waves i:nth-child(2) { animation-delay: .15s; }
+  .kw-bubble-waves i:nth-child(3) { animation-delay: .3s; }
+  @keyframes kw-wave { 0%, 100% { height: 3px; } 50% { height: 10px; } }
+  .kw-bubble-text {
+    max-height: 96px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    white-space: pre-wrap;
+    word-break: break-word;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .kw-bubble-text::-webkit-scrollbar { width: 4px; }
+  .kw-bubble-text::-webkit-scrollbar-thumb { background: var(--border); }
+  .kw-detail {
+    position: fixed;
+    right: 388px;
+    bottom: 0;
+    width: 320px;
+    height: 340px;
+    z-index: 860;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 12px;
+  }
+  .kw-detail[hidden] { display: none; }
+  .kw-detail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .kw-detail-head button, .kw-detail-head select {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    padding: 2px 4px;
+    cursor: pointer;
+  }
+  .kw-detail-head select { max-width: 92px; border-bottom: 1px solid var(--border); }
+  .kw-detail-head button:hover, .kw-detail-head select:hover { color: var(--text); }
+  .kw-detail-body { flex: 1; overflow-y: auto; padding: 10px; line-height: 1.7; }
+  .kw-detail-msg { margin: 0 0 10px; white-space: pre-wrap; word-break: break-word; }
+  .kw-detail-msg b { display: block; font-size: 10px; letter-spacing: .08em; color: var(--muted); margin-bottom: 2px; }
+  .kw-detail-msg.me { border-left: 2px solid var(--steel); padding-left: 8px; }
+  .kw-detail-msg.ai { border-left: 2px solid var(--gold, #c99222); padding-left: 8px; }
+  @media (max-width: 980px) and (pointer: fine) {
+    .kw-detail { right: 326px; }
+  }
+  @media (max-width: 680px) and (pointer: fine) {
+    .kw-detail { right: 8px; left: 8px; width: auto; bottom: 8px; height: 260px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kw-bubble, .kw-ask { transition: none; }
+    .kw-bubble-waves i { animation: none; }
+  }
   /* 仅在真实触摸设备（手机/平板）隐藏；桌面窄面板（如预览 iframe）照常显示 */
   @media (pointer: coarse) and (max-width: 820px) {
     .kw { display: none !important; }
@@ -87,9 +353,13 @@
   /* 窄视口按档缩小，避免遮挡正文 */
   @media (max-width: 980px) and (pointer: fine) {
     .kw { width: 300px; height: 440px; }
+    .kw-bubble { width: 196px; }
   }
   @media (max-width: 680px) and (pointer: fine) {
     .kw { width: 250px; height: 360px; }
+    .kw-bubble { width: 172px; bottom: 46%; }
+    .kw-ai-bar, .kw-ai-row, .kw-quick { width: 200px; }
+    .kw-ask { max-width: 200px; }
   }
 </style>
 
@@ -100,13 +370,13 @@
   var WIDGET_KEY = 'live2d-closed';
   var BASE = '/live2d/';
   var VENDOR = BASE + 'vendor/';
-  // 双版本策略：首屏先上 lite（1.6MB，秒出角色），空闲后后台加载全量版（27MB，13 组动作/全身带腿）再平滑升级
-  var MODEL_LITE = BASE + 'lite/oc.model3.json';
-  var MODEL_FULL = BASE + 'model/oc.model3.json';
+  // 当前模型：修好颈部的「新晴空校服」版（PSD2Live 导出，13 组动作 / 7 表情 / 物理）
+  var MODEL_LITE = BASE + 'model/oc-legsplit.model3.json';
+  var MODEL_FULL = MODEL_LITE;
 
-  // 各版本真实存在的动作组（Idle/Blink 由库自动管理，不手动触发）
-  var GROUPS_LITE = ['Nod', 'Shake', 'Talk'];
-  var GROUPS_FULL = ['Nod', 'Shake', 'Talk', 'Wave', 'LegKick', 'Cheer', 'Crouch', 'Shy', 'HeadTilt', 'Sway', 'WeightShift'];
+  // 真实存在的动作组（Idle/Blink 由库自动管理，不手动触发）
+  var GROUPS_LITE = ['Nod', 'Shake', 'Talk', 'Wave', 'LegKick', 'Cheer', 'Crouch', 'Shy', 'HeadTilt', 'Sway', 'WeightShift'];
+  var GROUPS_FULL = GROUPS_LITE;
 
   var widget = document.querySelector('[data-kw-widget]');
   var stage = document.querySelector('[data-kw-stage]');
@@ -125,6 +395,358 @@
   var upgrading = false;           // 完整版加载中
   var upgraded = false;            // 已升级到完整版
   var disposed = false;            // 已销毁（用户关闭），阻断后续升级回调
+
+  /* ══════════════ 归屿 AI 对话（流式 / TTS / 播报 / 动作表情） ══════════════ */
+  // 本地开发直连 tools/guiyu-ai/local.mjs；线上走 Cloudflare Worker（域名未托管在 CF，故用 workers.dev）
+  var AI_ENDPOINT = window.GUIYU_AI_ENDPOINT ||
+    (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)
+      ? 'http://127.0.0.1:8787/api/chat'
+      : 'https://guiyu-ai.241151927.workers.dev/api/chat');
+  var MAX_CHARS = 180;
+  var EXPRESSIONS = ['微笑', '惊讶', '害羞', '生气', '困倦', '悲伤', '阴沉'];
+
+  var aiBox = document.querySelector('[data-kw-ai]');
+  var chatToggle = document.querySelector('[data-kw-chat-toggle]');
+  var voiceBtn = document.querySelector('[data-kw-voice]');
+  var detailBtn = document.querySelector('[data-kw-detail-btn]');
+  var aiRow = document.querySelector('[data-kw-ai-row]');
+  var aiInput = document.querySelector('[data-kw-input]');
+  var aiCount = document.querySelector('[data-kw-count]');
+  var sendBtn = document.querySelector('[data-kw-send]');
+  var ticker = document.querySelector('[data-kw-ticker]');
+  var tickerText = document.querySelector('[data-kw-ticker-text]');
+  var bubbleText = document.querySelector('[data-kw-bubble-text]');
+  var ask = document.querySelector('[data-kw-ask]');
+  var askText = document.querySelector('[data-kw-ask-text]');
+  var quick = document.querySelector('[data-kw-quick]');
+  var quickBtns = document.querySelectorAll('[data-kw-quick-btn]');
+  var waves = document.querySelector('[data-kw-waves]');
+  var voiceSelect = document.querySelector('[data-kw-voice-select]');
+  var detail = document.querySelector('[data-kw-detail]');
+  var detailBody = document.querySelector('[data-kw-detail-body]');
+  var detailCopy = document.querySelector('[data-kw-detail-copy]');
+  var detailClose = document.querySelector('[data-kw-detail-close]');
+
+  var chatOn = false;
+  var voiceOn = true;
+  var busy = false;
+  var history = [];
+  var abortChat = null;
+  var askTimer = null, rollTimer = null, rollPause = 0;
+  var speechQueue = [], speaking = false, pendingTts = '', zhVoice = null;
+  try { voiceOn = localStorage.getItem('guiyu-ai-voice') !== '0'; } catch (e) {}
+  var synth = window.speechSynthesis || null;
+
+  // 音色优先选年轻男声（云希/云扬/云辰/康康），比默认女声「讲述人」更贴归屿
+  function zhVoices() {
+    if (!synth) return [];
+    return (synth.getVoices() || []).filter(function (v) {
+      return /^zh/i.test(v.lang) || /Chinese|Mandarin|中文|普通话/i.test(v.name);
+    });
+  }
+  function rankVoice(v) {
+    var n = v.name || '';
+    if (/云希|Yunxi|云扬|Yunyang|云辰|Yunchen|云健|Yunjian/i.test(n)) return 0;
+    if (/康康|Kangkang|晓辰|YunChen|明轩|Mingxuan|男|Male/i.test(n)) return 1;
+    if (/晓晓|Xiaoxiao|晓伊|Xiaoyi| Huihui|慧慧/i.test(n)) return 3;
+    return 2;
+  }
+  function populateVoices() {
+    if (!voiceSelect) return;
+    var vs = zhVoices().sort(function (a, b) { return rankVoice(a) - rankVoice(b); });
+    var cur = zhVoice ? zhVoice.name : '';
+    voiceSelect.innerHTML = '';
+    var auto = document.createElement('option');
+    auto.value = ''; auto.textContent = '自动音色';
+    voiceSelect.appendChild(auto);
+    for (var i = 0; i < vs.length; i++) {
+      var o = document.createElement('option');
+      o.value = vs[i].name; o.textContent = vs[i].name.replace(/^Microsoft\s+/i, '');
+      voiceSelect.appendChild(o);
+    }
+    var saved = '';
+    try { saved = localStorage.getItem('guiyu-ai-voice-name') || ''; } catch (e) {}
+    if (saved) voiceSelect.value = saved;
+    if (voiceSelect.value) {
+      zhVoice = vs.filter(function (v) { return v.name === voiceSelect.value; })[0] || null;
+    } else {
+      zhVoice = vs[0] || null;
+      if (voiceSelect.value !== (zhVoice ? zhVoice.name : '')) voiceSelect.value = zhVoice ? zhVoice.name : '';
+    }
+  }
+  if (synth) { populateVoices(); if (synth.onvoiceschanged !== undefined) synth.onvoiceschanged = populateVoices; }
+
+  function updateWaves() {
+    if (waves) waves.hidden = !(busy || speaking || speechQueue.length > 0);
+  }
+  function speak(text) {
+    if (!voiceOn || !synth || !text) return;
+    speechQueue.push(text);
+    pumpSpeech();
+  }
+  function pumpSpeech() {
+    if (speaking || !speechQueue.length || !synth || !voiceOn) return;
+    speaking = true;
+    updateWaves();
+    var u = new SpeechSynthesisUtterance(speechQueue.shift());
+    u.lang = 'zh-CN'; u.rate = 1.12; u.pitch = 1.16; // 稍快、略高，少年感而非播音腔
+    if (zhVoice) u.voice = zhVoice;
+    u.onend = u.onerror = function () {
+      speaking = false; updateWaves();
+      window.setTimeout(pumpSpeech, 60);
+    };
+    try { synth.speak(u); } catch (e) { speaking = false; updateWaves(); }
+  }
+  function stopSpeech() {
+    speechQueue = []; pendingTts = ''; speaking = false;
+    try { if (synth) synth.cancel(); } catch (e) {}
+    updateWaves();
+  }
+  function feedTts(delta) {
+    pendingTts += delta;
+    var m;
+    while ((m = pendingTts.match(/^([^。！？!?；;\n]+[。！？!?；;\n])/))) {
+      speak(m[1].trim());
+      pendingTts = pendingTts.slice(m[1].length);
+    }
+  }
+  function flushTts() {
+    if (pendingTts.trim()) speak(pendingTts.trim());
+    pendingTts = '';
+  }
+
+  function visible(text) {
+    return text.replace(/\[\[[^\]]*\]\]/g, '').replace(/\[\[[^\]]*$/, '');
+  }
+  function scrollBubbleEnd() {
+    if (bubbleText) bubbleText.scrollTop = bubbleText.scrollHeight;
+  }
+  // 回复超出气泡高度时在气泡内慢速循环滚动，鼠标悬停时暂停
+  function startBubbleRoll() {
+    stopBubbleRoll();
+    if (!bubbleText || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    rollPause = 0;
+    rollTimer = window.setInterval(function () {
+      if (!bubbleText || busy || !ticker || ticker.hidden) return;
+      if (ticker.matches(':hover')) return;
+      var max = bubbleText.scrollHeight - bubbleText.clientHeight;
+      if (max <= 2) return;
+      if (rollPause > 0) { rollPause--; return; }
+      if (bubbleText.scrollTop >= max - 1) {
+        bubbleText.scrollTop = 0;
+        rollPause = 24;
+      } else {
+        bubbleText.scrollTop = Math.min(max, bubbleText.scrollTop + 1);
+      }
+    }, 50);
+  }
+  function stopBubbleRoll() {
+    if (rollTimer) { window.clearInterval(rollTimer); rollTimer = null; }
+  }
+  function showAsk(msg) {
+    if (!ask || !askText) return;
+    if (askTimer) window.clearTimeout(askTimer);
+    askText.textContent = msg;
+    ask.hidden = false;
+    window.requestAnimationFrame(function () { ask.classList.add('show'); });
+    askTimer = window.setTimeout(function () {
+      ask.classList.remove('show');
+      window.setTimeout(function () { if (!ask.classList.contains('show')) ask.hidden = true; }, 220);
+    }, 4200);
+  }
+  function addDetail(who, text) {
+    if (!detailBody) return;
+    var d = document.createElement('div');
+    d.className = 'kw-detail-msg ' + (who === '我' ? 'me' : 'ai');
+    var b = document.createElement('b'); b.textContent = who;
+    var s = document.createElement('span'); s.textContent = text; // textContent 防 XSS
+    d.appendChild(b); d.appendChild(s);
+    detailBody.appendChild(d);
+    detailBody.scrollTop = detailBody.scrollHeight;
+  }
+  function setChat(on) {
+    chatOn = !!on;
+    if (chatToggle) chatToggle.checked = chatOn;
+    if (aiRow) aiRow.hidden = !chatOn;
+    if (quick) quick.hidden = !chatOn;
+    if (!chatOn) {
+      if (ticker) { ticker.hidden = true; ticker.classList.remove('show'); }
+      if (ask) { ask.hidden = true; ask.classList.remove('show'); }
+      stopBubbleRoll();
+      stopSpeech();
+      if (abortChat) abortChat.abort();
+    } else if (aiInput) aiInput.focus();
+    try { localStorage.setItem('guiyu-ai-chat', chatOn ? '1' : '0'); } catch (e) {}
+  }
+  function updateCount() {
+    if (aiCount) aiCount.textContent = (aiInput ? aiInput.value.length : 0) + '/' + MAX_CHARS;
+  }
+  function setVoice(on) {
+    voiceOn = !!on;
+    if (voiceBtn) {
+      voiceBtn.classList.toggle('off', !voiceOn);
+      voiceBtn.innerHTML = voiceOn ? '<i class="fas fa-volume-high" aria-hidden="true"></i>'
+                                  : '<i class="fas fa-volume-xmark" aria-hidden="true"></i>';
+    }
+    try { localStorage.setItem('guiyu-ai-voice', voiceOn ? '1' : '0'); } catch (e) {}
+    if (!voiceOn) stopSpeech();
+  }
+  function toggleDetail(force) {
+    if (!detail) return;
+    detail.hidden = force === undefined ? !detail.hidden : !force;
+  }
+  function collectContext() {
+    try {
+      var main = document.querySelector('main') || document.querySelector('article') || document.body;
+      var clone = main.cloneNode(true);
+      var junk = clone.querySelectorAll('script,style,nav,footer,aside,form,button');
+      for (var i = 0; i < junk.length; i++) junk[i].remove();
+      var text = (clone.innerText || clone.textContent || '').replace(/\s+/g, ' ').trim();
+      var hs = main.querySelectorAll('h1,h2,h3'), heads = [];
+      for (var j = 0; j < Math.min(hs.length, 5); j++) heads.push((hs[j].textContent || '').trim());
+      var desc = document.querySelector('meta[name="description"]');
+      var parts = ['页面:' + (document.title || '') + ' ' + location.pathname];
+      if (desc && desc.content) parts.push('简介:' + desc.content.trim());
+      if (heads.length) parts.push('标题:' + heads.filter(Boolean).join(' / '));
+      parts.push('正文:' + text.slice(0, 550));
+      return parts.join('\n').slice(0, 900);
+    } catch (e) { return ''; }
+  }
+  function applyDirective(text) {
+    var act = '', emo = '';
+    var clean = text.replace(/\[\[动作:([A-Za-z]+)(?:\|表情:([^\]]+))?\]\]/g, function (_, a, e) {
+      act = a || act; emo = e || emo; return '';
+    }).replace(/\[\[表情:([^\]]+)\]\]/g, function (_, e) { emo = e || emo; return ''; });
+    if (act && model && model.motion && currentGroups.indexOf(act) >= 0) {
+      try { model.motion(act, 0, 3); } catch (e) {}
+    }
+    if (emo && model && model.expression && EXPRESSIONS.indexOf(emo) >= 0) {
+      try { model.expression(emo); } catch (e) {}
+    }
+    return clean.trim();
+  }
+  function sendChat(msg) {
+    if (busy || !msg || !chatOn) return;
+    msg = msg.trim().slice(0, MAX_CHARS);
+    if (!msg) return;
+    busy = true;
+    if (sendBtn) sendBtn.disabled = true;
+    abortChat = new AbortController();
+    stopSpeech();
+    stopBubbleRoll();
+    showAsk(msg);
+    addDetail('我', msg);
+    if (aiInput) aiInput.value = '';
+    updateCount();
+    if (ticker) {
+      ticker.hidden = false;
+      ticker.dataset.busy = '1';
+      window.requestAnimationFrame(function () { ticker.classList.add('show'); });
+    }
+    updateWaves();
+    tickerText.textContent = '归屿在想…';
+    scrollBubbleEnd();
+    // 说话时切到 Talk 动作，增强「人物在讲话」的感觉
+    if (model && model.motion && currentGroups.indexOf('Talk') >= 0) {
+      try { model.motion('Talk', 0, 3); } catch (e) {}
+    }
+    var hist = history.slice(-6);
+    history.push({ role: 'user', content: msg });
+    var full = '', ttsCursor = 0;
+
+    fetch(AI_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: abortChat.signal,
+      body: JSON.stringify({ message: msg, context: collectContext(), history: hist }),
+    }).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) {
+        throw new Error(j.error || ('HTTP ' + r.status));
+      });
+      if (!r.body) throw new Error('无流式响应');
+      var reader = r.body.getReader(), dec = new TextDecoder(), buf = '';
+      return (function pump() {
+        return reader.read().then(function (o) {
+          if (o.done) return;
+          buf += dec.decode(o.value, { stream: true });
+          var nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            var line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line || line.indexOf('data:') !== 0) continue;
+            var d; try { d = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+            if (d.e) throw new Error(d.e);
+            if (d.t) {
+              full += d.t;
+              var v = visible(full);
+              if (v.length > ttsCursor) {
+                var delta = v.slice(ttsCursor);
+                ttsCursor = v.length;
+                tickerText.textContent = v;
+                scrollBubbleEnd();
+                feedTts(delta);
+              }
+            }
+            if (d.done) return;
+          }
+          return pump();
+        });
+      })();
+    }).then(function () {
+      var clean = applyDirective(full);
+      if (!clean) clean = '信号有点弱，再问一次试试';
+      tickerText.textContent = clean;
+      scrollBubbleEnd();
+      startBubbleRoll();
+      addDetail('归屿', clean);
+      history.push({ role: 'assistant', content: clean.slice(0, 240) });
+      if (clean.length > ttsCursor) feedTts(clean.slice(ttsCursor));
+      flushTts();
+    }).catch(function (e) {
+      var tip = (e && e.name === 'AbortError') ? '已停止播报' : (e && e.message ? e.message : '连接失败');
+      tickerText.textContent = tip;
+      scrollBubbleEnd();
+      if (e && e.name !== 'AbortError') addDetail('归屿', tip);
+    }).finally(function () {
+      busy = false;
+      if (sendBtn) sendBtn.disabled = false;
+      if (ticker) ticker.dataset.busy = '0';
+      abortChat = null;
+      updateWaves();
+    });
+  }
+  function bindAi() {
+    if (!aiBox || !chatToggle) return;
+    setVoice(voiceOn);
+    try { setChat(localStorage.getItem('guiyu-ai-chat') === '1'); } catch (e) { setChat(false); }
+    chatToggle.addEventListener('change', function () { setChat(chatToggle.checked); });
+    voiceBtn.addEventListener('click', function () { setVoice(!voiceOn); });
+    if (voiceSelect) voiceSelect.addEventListener('change', function () {
+      var name = voiceSelect.value;
+      var hit = zhVoices().filter(function (v) { return v.name === name; })[0];
+      zhVoice = hit || null;
+      try { localStorage.setItem('guiyu-ai-voice-name', name); } catch (e) {}
+      stopSpeech();
+    });
+    detailBtn.addEventListener('click', function () { toggleDetail(); });
+    detailClose.addEventListener('click', function () { toggleDetail(false); });
+    ticker.addEventListener('click', function () { toggleDetail(true); });
+    detailCopy.addEventListener('click', function () {
+      if (navigator.clipboard && detailBody) navigator.clipboard.writeText(detailBody.innerText).catch(function () {});
+    });
+    sendBtn.addEventListener('click', function () { sendChat(aiInput.value); });
+    for (var i = 0; i < quickBtns.length; i++) {
+      quickBtns[i].addEventListener('click', function () { sendChat(this.getAttribute('data-kw-quick-btn')); });
+    }
+    aiInput.addEventListener('input', updateCount);
+    aiInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(aiInput.value); }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && detail && !detail.hidden) toggleDetail(false);
+    });
+    updateCount();
+  }
 
   function loadScript(src) {
     return new Promise(function (resolve, reject) {
@@ -166,6 +788,7 @@
 
   function bindInteractions() {
     window.addEventListener('mousemove', onMove, { passive: true });
+    bindAi();
 
     // 直接拖角色本体：按住拖动=移动，轻点(位移未超阈值)=触发动作
     var dragging = false, moved = false;
@@ -227,6 +850,11 @@
   function destroy() {
     disposed = true;
     try { window.removeEventListener('mousemove', onMove); } catch (e) {}
+    try { if (abortChat) abortChat.abort(); } catch (e) {}
+    stopBubbleRoll();
+    if (askTimer) window.clearTimeout(askTimer);
+    stopSpeech();
+    try { if (detail && detail.parentNode) detail.parentNode.removeChild(detail); } catch (e) {}
     try { if (app) { app.destroy(true, { children: true }); } } catch (e) {}
     app = null; model = null;
     if (widget && widget.parentNode) widget.parentNode.removeChild(widget);
@@ -291,9 +919,9 @@
     });
   }
 
-  // 排程升级：等首屏稳定后、且浏览器空闲时才下载，绝不和首屏抢带宽
+  // 单模型版本：首屏加载的就是完整模型，无需二次升级下载
   function scheduleUpgrade() {
-    if (!networkAllowsUpgrade()) return;
+    return;
     var run = function () { window.setTimeout(upgradeToFull, 2000); };
     if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 8000 });
     else window.setTimeout(run, 4000);

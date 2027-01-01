@@ -1,0 +1,130 @@
+{
+	"Version": 3,
+	"FileReferences": {
+		"Moc": "oc-legsplit.moc3",
+		"Textures": [
+			"oc-legsplit.2048/texture_00.png",
+			"oc-legsplit.2048/texture_01.png",
+			"oc-legsplit.2048/texture_02.png"
+		],
+		"Physics": "oc-legsplit.physics3.json",
+		"DisplayInfo": "oc-legsplit.cdi3.json",
+		"Expressions": [
+			{
+				"Name": "微笑",
+				"File": "oc-legsplit.smile.exp3.json"
+			},
+			{
+				"Name": "悲伤",
+				"File": "oc-legsplit.sad.exp3.json"
+			},
+			{
+				"Name": "生气",
+				"File": "oc-legsplit.angry.exp3.json"
+			},
+			{
+				"Name": "惊讶",
+				"File": "oc-legsplit.surprised.exp3.json"
+			},
+			{
+				"Name": "害羞",
+				"File": "oc-legsplit.shy.exp3.json"
+			},
+			{
+				"Name": "困倦",
+				"File": "oc-legsplit.sleepy.exp3.json"
+			},
+			{
+				"Name": "阴沉",
+				"File": "oc-legsplit.gloom.exp3.json"
+			}
+		],
+		"Motions": {
+			"Idle": [
+				{
+					"File": "oc-legsplit.modifier_6d3333.motion3.json"
+				},
+				{
+					"File": "oc-legsplit.idleCute2.motion3.json"
+				}
+			],
+			"Blink": [
+				{
+					"File": "oc-legsplit.modifier_6d3334.motion3.json"
+				}
+			],
+			"Nod": [
+				{
+					"File": "oc-legsplit.modifier_6d3335.motion3.json"
+				}
+			],
+			"Shake": [
+				{
+					"File": "oc-legsplit.modifier_6d3336.motion3.json"
+				}
+			],
+			"Talk": [
+				{
+					"File": "oc-legsplit.modifier_6d3337.motion3.json"
+				}
+			],
+			"Wave": [
+				{
+					"File": "oc-legsplit.wave2.motion3.json"
+				}
+			],
+			"LegKick": [
+				{
+					"File": "oc-legsplit.legKick2.motion3.json"
+				}
+			],
+			"Cheer": [
+				{
+					"File": "oc-legsplit.cheer2.motion3.json"
+				}
+			],
+			"Crouch": [
+				{
+					"File": "oc-legsplit.crouch2.motion3.json"
+				}
+			],
+			"Shy": [
+				{
+					"File": "oc-legsplit.shy2.motion3.json"
+				}
+			],
+			"HeadTilt": [
+				{
+					"File": "oc-legsplit.headTilt2.motion3.json"
+				}
+			],
+			"Sway": [
+				{
+					"File": "oc-legsplit.sway2.motion3.json"
+				}
+			],
+			"WeightShift": [
+				{
+					"File": "oc-legsplit.weightShift2.motion3.json"
+				}
+			]
+		}
+	},
+	"Groups": [
+		{
+			"Target": "Parameter",
+			"Name": "EyeBlink",
+			"Ids": [
+				"ParamEyeLOpen",
+				"ParamEyeROpen"
+			]
+		},
+		{
+			"Target": "Parameter",
+			"Name": "LipSync",
+			"Ids": [
+				"ParamMouthOpenY"
+			]
+		}
+	]
+}

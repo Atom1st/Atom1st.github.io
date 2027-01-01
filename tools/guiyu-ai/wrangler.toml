@@ -1,0 +1,24 @@
+name = "guiyu-ai"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+# 仅允许博客自己的来源调用；部署到 workers.dev 调试时把对应 https://xxx.workers.dev 加进去
+[vars]
+ALLOWED_ORIGINS = "https://guiyihan.top,https://www.guiyihan.top,https://guiyu-ai.241151927.workers.dev,http://127.0.0.1:4321,http://localhost:4321"
+GLOBAL_DAILY_CAP = "600"
+
+[[durable_objects.bindings]]
+name = "AI_LIMIT"
+class_name = "RateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiter"]
+
+# 域名未托管在 Cloudflare，使用 workers.dev 地址（方案 B）
+# 密钥用命令写入，不要写在本文件里：
+#   npx wrangler secret put ZHIPU_API_KEY
+# 可选人机校验（出现滥用时再配）：
+#   npx wrangler secret put TURNSTILE_SECRET
+#   npx wrangler secret put TURNSTILE_SITEKEY
